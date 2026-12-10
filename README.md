@@ -1,18 +1,28 @@
 # Observatório de Gastos Públicos
 
-Plataforma de coleta, consolidação e análise de gastos públicos municipais brasileiros. Coleta dados de Portais da Transparência, normaliza em um banco relacional e gera indicadores que apontam situações que **merecem análise documental** — nunca afirmações de irregularidade.
+Plataforma open source para consultar, analisar e acompanhar dados de gastos públicos municipais brasileiros. Coleta dados de Portais da Transparência, normaliza em um banco relacional e gera indicadores que apontam situações que **merecem análise documental** — nunca afirmações de irregularidade.
 
----
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Fastify](https://img.shields.io/badge/Fastify-000000?style=for-the-badge&logo=fastify&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-2D3748?style=for-the-badge&logo=prisma&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
 
-## Comando único
+## Início rápido — um comando só
 
 Pré-requisito: **Docker Desktop** (ou Docker Engine + plugin Compose) rodando. Nada mais — Node, npm, Postgres e Redis ficam todos dentro dos containers.
 
 ```bash
+git clone https://github.com/Benevanio/observatorio-gastos-publicos.git
+cd observatorio-gastos-publicos
+cp .env.example .env   # apenas se .env não existir
 npm start
 ```
 
-Esse comando faz tudo:
+O `npm start` faz tudo:
 
 1. Constrói a imagem do **backend** — `npm ci`, `prisma generate`, `tsc`.
 2. Constrói a imagem do **frontend** — `npm ci`, `vite build`, empacota no nginx.
@@ -23,7 +33,7 @@ Esse comando faz tudo:
 Depois disso:
 
 | Serviço | URL |
-|---|---|
+| --- | --- |
 | Frontend | http://localhost:3000 |
 | API | http://localhost:3001 |
 | Health | http://localhost:3001/health |
@@ -32,21 +42,14 @@ Depois disso:
 
 O `.env` já vem pronto no repositório (`.env.example` → copie para `.env` se ainda não existir). Para uso local não é preciso editar nada.
 
-```bash
-cp .env.example .env   # apenas se .env não existir
-npm start
-```
-
----
-
-## Todos os comandos
+## Comandos
 
 Todos rodam a partir da raiz do projeto.
 
 ### Ciclo de vida
 
 | Comando | O que faz |
-|---|---|
+| --- | --- |
 | `npm start` | Constrói tudo e sobe. **É o comando principal.** |
 | `npm stop` | Para e remove os containers. **Os volumes são preservados.** |
 | `npm run restart` | Reinicia só backend e frontend (não toca no banco). |
@@ -56,7 +59,7 @@ Todos rodam a partir da raiz do projeto.
 ### Logs
 
 | Comando | O que faz |
-|---|---|
+| --- | --- |
 | `npm run logs` | Logs de todos os serviços. |
 | `npm run logs:backend` | Só o backend. |
 | `npm run logs:frontend` | Só o nginx do frontend. |
@@ -65,7 +68,7 @@ Todos rodam a partir da raiz do projeto.
 ### Diagnóstico
 
 | Comando | O que faz |
-|---|---|
+| --- | --- |
 | `npm run doctor` | Bateria completa: DNS + TCP para `db` e `redis`, `pg_isready`, `redis-cli ping`. |
 | `npm run health` | `GET /health` de dentro do container. |
 | `npm run shell:backend` | Shell dentro do backend. |
@@ -74,7 +77,7 @@ Todos rodam a partir da raiz do projeto.
 ### Banco
 
 | Comando | O que faz |
-|---|---|
+| --- | --- |
 | `npm run db:migrate` | Aplica migrations pendentes. |
 | `npm run db:seed` | Roda o seed. |
 | `npm run db:studio` | Prisma Studio (precisa de Node no host). |
@@ -82,7 +85,7 @@ Todos rodam a partir da raiz do projeto.
 ### Desenvolvimento fora do Docker
 
 | Comando | O que faz |
-|---|---|
+| --- | --- |
 | `npm run deps` | Instala `node_modules` do backend e do frontend **no host**, usando Node 20 de um container. |
 | `npm run dev` | Backend (`tsx watch`) + frontend (`vite`) em paralelo. |
 | `npm run build` | Compila os dois. |
@@ -95,16 +98,14 @@ Para desenvolver fora do Docker, suba só a infraestrutura e aponte o backend pa
 docker compose up -d db redis
 npm run deps
 # backend/.env
-# DATABASE_URL=postgresql://observatorio:observatorio123@localhost:5433/observatorio
+# DATABASE_URL=<redacted>
 # REDIS_URL=redis://localhost:6379
 npm run dev
 ```
 
----
-
 ## Arquitetura
 
-```
+```text
                     navegador
                         │
         ┌───────────────┴───────────────┐
@@ -144,19 +145,17 @@ npm run dev
 ### Containers
 
 | Serviço | Imagem | Porta interna | Porta no host | Healthcheck |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `db` | postgres:16-alpine | 5432 | 5433 | `pg_isready` |
 | `redis` | redis:7-alpine | 6379 | 6379 | `redis-cli ping` |
 | `backend` | build `./backend` | 3001 | 3001 | `GET /health` |
 | `frontend` | build `./frontend` | 8080 | 3000 | `GET /healthz` |
 
-`depends_on` respeita healthcheck em cadeia: `db` + `redis` saudáveis → `backend` sobe; `backend` saudável → `frontend` sobe.
+O `depends_on` respeita healthcheck em cadeia: `db` + `redis` saudáveis → `backend` sobe; `backend` saudável → `frontend` sobe.
 
 ### Volumes persistentes
 
 `postgres_data`, `redis_data`, `uploads_data`. `npm stop` (`docker compose down`) **não** os apaga. Nunca use `docker compose down -v` a menos que queira perder o banco.
-
----
 
 ## Stack
 
@@ -166,86 +165,21 @@ npm run dev
 
 **Infra:** Docker (build multi-stage) · Docker Compose · nginx 1.27
 
----
-
 ## Variáveis de ambiente
 
-Tudo vive no `.env` da raiz, já preenchido com valores de desenvolvimento.
-
-### Aplicação
+Tudo vive no `.env` da raiz, já preenchido com valores de desenvolvimento (veja o `.env.example` completo no repositório).
 
 | Variável | Padrão | Descrição |
-|---|---|---|
+| --- | --- | --- |
 | `NODE_ENV` | `production` | Ambiente. |
 | `LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error`. |
 | `FRONTEND_PORT` | `3000` | Porta do frontend no host. |
 | `BACKEND_PORT` | `3001` | Porta da API no host. |
 | `CORS_ORIGIN` | `http://localhost:3000` | Origens aceitas, separadas por vírgula. `*` libera tudo. |
-
-### Banco e cache
-
-| Variável | Padrão | Descrição |
-|---|---|---|
 | `POSTGRES_DB` | `observatorio` | Nome do banco. |
 | `POSTGRES_USER` | `observatorio` | Usuário. |
-| `POSTGRES_PASSWORD` | `observatorio123` | Senha. **Troque em produção.** |
-| `DB_PORT` | `5433` | Porta do Postgres no host (evita conflito com Postgres local). |
-| `REDIS_PORT` | `6379` | Porta do Redis no host. |
-| `REDIS_ENABLED` | `true` | `false` desliga o Redis; a aplicação segue funcionando sem cache. |
-| `RUN_SEED` | `true` | Roda o seed no startup. |
-
-O `DATABASE_URL` e o `REDIS_URL` usados pelo backend são montados pelo próprio `docker-compose.yml` apontando para `db` e `redis` — não precisa defini-los no `.env`.
-
-### Portais da Transparência
-
-| Variável | Padrão | Descrição |
-|---|---|---|
-| `PORTAL_REQUEST_TIMEOUT_MS` | `30000` | Timeout total por requisição. |
-| `PORTAL_CONNECT_TIMEOUT_MS` | `10000` | Timeout de conexão TCP. |
-| `PORTAL_MAX_RETRIES` | `3` | Tentativas por requisição. |
-| `PORTAL_RETRY_BASE_DELAY_MS` | `1000` | Base do backoff exponencial. |
-| `PORTAL_RETRY_MAX_DELAY_MS` | `15000` | Teto do backoff. |
-| `PORTAL_MAX_CONCURRENCY` | `2` | Requisições simultâneas por host. |
-| `PORTAL_MIN_INTERVAL_MS` | `1000` | Intervalo mínimo entre requisições ao mesmo host. |
-| `PORTAL_CACHE_ENABLED` | `true` | Cache das respostas no Redis. |
-| `PORTAL_CACHE_TTL_SECONDS` | `3600` | TTL do cache. |
-
-### Coleta
-
-| Variável | Padrão | Descrição |
-|---|---|---|
-| `COLLECTION_CONCURRENCY` | `2` | Coletas processadas em paralelo. |
-| `COLLECTION_POLL_INTERVAL_MS` | `5000` | Intervalo do poll de recuperação. |
-| `COLLECTION_WORKER_ENABLED` | `true` | `false` desliga o worker (útil para escalar API e worker separados). |
-
----
-
-## Cliente HTTP dos Portais
-
-Os Portais da Transparência são lentos e instáveis, então todo acesso externo passa por um cliente único (`backend/src/lib/portal/portal-http-client.ts`):
-
-- **Timeout obrigatório** — 30s por requisição, 10s para conectar. Nunca infinito.
-- **Retry só para erro transitório** — HTTP 408, 429, 500, 502, 503, 504 e os erros de rede `ECONNRESET`, `ETIMEDOUT`, `ECONNREFUSED`, `EAI_AGAIN`, `ENOTFOUND`. Erro 4xx de cliente não é repetido.
-- **Backoff exponencial com jitter** — 1s → 2s → 4s, limitado a 15s; respeita o header `Retry-After`.
-- **Limite de concorrência por host** — no máximo 2 requisições simultâneas, com intervalo mínimo de 1s entre elas.
-- **Cancelamento** — `AbortSignal` propagado; cancelar uma coleta aborta as requisições em voo.
-- **Teto de resposta** — 20MB, para um portal que devolve um dump gigante não estourar a memória.
-- **Erros classificados** — `DNS_ERROR`, `CONNECTION_REFUSED`, `CONNECTION_RESET`, `TIMEOUT`, `TLS_ERROR`, `HTTP_4XX`, `HTTP_5XX`, `INVALID_RESPONSE`. O frontend mostra "portal fora do ar (HTTP 503)", não "Network Error".
-
-### Log
-
-Uma linha por requisição, com `portal`, `endpoint`, `status`, `duration`, `attempt`, `error` e `correlationId`. Cabeçalhos sensíveis (`authorization`, `cookie`, `set-cookie`, `x-api-key`, `token`, `password`) são filtrados e nunca chegam ao log.
-
-```
-[PORTAL] portal=PortoDaFolha endpoint=/portal/licitacoes status=200 duration=2840ms attempt=1 bytes=48219 correlationId=8f3a...
-[PORTAL_ERROR] portal=PortoDaFolha endpoint=/portal/licitacoes error=TIMEOUT status=- duration=30012ms attempt=3 correlationId=8f3a...
-```
-
-### Coleta assíncrona
-
-`POST /api/collections` cria o job e responde **201 imediatamente**. Nenhuma requisição de usuário fica presa esperando um portal. O `CollectionWorker` processa em background com claim atômico `pending → running`, então duas réplicas nunca coletam o mesmo job. O poll periódico existe como rede de segurança para jobs órfãos após um restart.
-
----
+| `POSTGRES_PASSWORD` | *(ver `.env.example`)* | Senha. **Troque em produção.** |
+| `DB_PORT` | `5433` | Porta do Postgres no host (evita conflito com um Postgres local na 5432). |
 
 ## API REST
 
@@ -254,7 +188,7 @@ Base: `http://localhost:3001`
 ### Health e diagnóstico
 
 | Método | Rota | Descrição |
-|---|---|---|
+| --- | --- | --- |
 | GET | `/health` | Liveness + estado de Postgres e Redis. 503 se o banco estiver fora. |
 | GET | `/health/live` | Só o processo está de pé. Não toca em dependência. |
 | GET | `/health/ready` | Pronto para tráfego (exige Postgres). |
@@ -271,7 +205,7 @@ curl -X POST http://localhost:3001/api/diagnostics/portals/probe \
 ### Recursos
 
 | Prefixo | Descrição |
-|---|---|
+| --- | --- |
 | `/api/municipalities` | Municípios, estatísticas por município. |
 | `/api/procurements` | Licitações. |
 | `/api/contracts` | Contratos e aditivos. |
@@ -286,11 +220,9 @@ curl -X POST http://localhost:3001/api/diagnostics/portals/probe \
 
 Toda resposta de erro tem o formato `{ error, message }`, com código estável em `error`.
 
----
-
 ## Modelo de dados
 
-```
+```text
 Municipality
   ├── Source[]              fontes coletadas
   ├── Collection[]          jobs de coleta
@@ -311,16 +243,14 @@ SystemLog                   log global
 
 Schema em `backend/prisma/schema.prisma`. Migrations em `backend/prisma/migrations/`.
 
----
-
 ## Regras de análise
 
 > Nenhuma regra afirma irregularidade, fraude ou ilegalidade. Cada uma identifica **situações que merecem análise documental** por profissional habilitado. As classificações são: **Informativo**, **Atenção**, **Requer Análise**, **Alta Relevância** — nunca "Crime", "Fraude" ou "Corrupção".
 
 | ID | Tipo | O que verifica | Limites / classificação |
-|---|---|---|---|
-| R01 | `supplier_concentration` | Fornecedor concentrando % do valor total contratado. `valor_fornecedor / valor_total × 100` | ≥25% Atenção · ≥35% Requer Análise · ≥50% Alta Relevância |
-| R02 | `excessive_amendments` | Contratos com muitos aditivos ou aumento de valor. `(atual − inicial) / inicial × 100` | >25% ou ≥3 aditivos Atenção · >30% ou ≥3 Requer Análise · >50% ou ≥5 Alta Relevância |
+| --- | --- | --- | --- |
+| R01 | `supplier_concentration` | Fornecedor concentrando % do valor total contratado. | ≥25% Atenção · ≥35% Requer Análise · ≥50% Alta Relevância |
+| R02 | `excessive_amendments` | Contratos com muitos aditivos ou aumento de valor. | >25% ou ≥3 aditivos Atenção · >30% ou ≥3 Requer Análise · >50% ou ≥5 Alta Relevância |
 | R03 | `inexigibilidade_panel` | Processos por inexigibilidade. Modalidade **legal** quando a competição é inviável — painel apenas informativo. | ≥3 processos ou >R$ 50.000 · sempre Informativo |
 | R04 | `dispensa_frequency` | Quantidade e valor de dispensas. | ≥5 Atenção · ≥10 Requer Análise |
 | R05 | `similar_dispensas` | Dispensas com objetos de natureza semelhante, por palavra-chave (combustível, limpeza, manutenção, veículo, medicamento, material escolar). | ≥2 com mesma palavra-chave · Atenção |
@@ -332,49 +262,19 @@ Schema em `backend/prisma/schema.prisma`. Migrations em `backend/prisma/migratio
 
 R05 nunca diz "fracionamento ilegal" — o texto gerado é "Recomenda-se verificar se os processos são independentes".
 
-### Formato de um indicador
-
-```json
-{
-  "id": "uuid",
-  "municipalityId": "uuid",
-  "type": "supplier_concentration",
-  "severity": "requires_analysis",
-  "title": "Alta concentração de contratos - Empresa XYZ",
-  "description": "Descrição com dados e contextualização",
-  "rule": "SUPPLIER_CONCENTRATION_GT25PCT",
-  "evidence": {
-    "supplierName": "Empresa XYZ",
-    "supplierDocument": "12.345.678/0001-90",
-    "contractCount": 17,
-    "supplierValue": 2450000,
-    "totalValue": 7163742,
-    "percentage": "34.2",
-    "methodology": "Soma dos valores atuais de contratos ativos por fornecedor / valor total contratado"
-  },
-  "sourceUrl": "https://portodafolha.se.gov.br/portal/licitacoes",
-  "collectedAt": "2026-09-21T00:00:00Z",
-  "dismissed": false
-}
-```
-
 Execução: `POST /api/analytics/run` com `{ municipalityId }`. Cada execução substitui os indicadores não arquivados do município.
-
----
 
 ## Fontes de dados
 
-### Porto da Folha / SE
+### Porto da Folha / SE (fonte inicial)
 
 | Campo | Valor |
-|---|---|
+| --- | --- |
 | Código IBGE | 2805604 |
 | Portal | https://portodafolha.se.gov.br/portal/licitacoes |
 | Adapter | `PortoDaFolhaAdapter` |
 | Coleta | Scraping HTML via parâmetros GET |
 | Rate limit | 1 req/s |
-
-Parâmetros: `filtrar=buscar`, `origem` (órgão), `ano`, `mes`, `modalidade`, `situacao`, `palavra`.
 
 Campos coletados: número do processo, modalidade, órgão, objeto, data de publicação, situação, URL da fonte.
 
@@ -382,53 +282,9 @@ Limitações conhecidas: o portal pode devolver 403 para acesso automatizado sem
 
 ### Adicionando uma nova fonte
 
-**1.** Crie o adapter em `backend/src/adapters/`, implementando `PortalAdapter`:
-
-```typescript
-export class MeuMunicipioAdapter implements PortalAdapter {
-  name = 'MeuMunicipioAdapter';
-
-  canHandle(url: string): boolean {
-    return url.includes('meumunicipio.gov.br');
-  }
-
-  async discover(): Promise<PortalCapabilities> {
-    return {
-      type: 'api_json',
-      hasApi: true,
-      hasScraping: false,
-      hasExport: false,
-      exportFormats: [],
-      endpoints: [{ type: 'procurements', url: 'https://meumunicipio.gov.br/api/licitacoes' }],
-      rateLimit: { requestsPerSecond: 2, delayMs: 500 },
-    };
-  }
-
-  async collectProcurements(municipality, options) {
-    const res = await portalHttp.request({
-      portal: this.name,
-      url: 'https://meumunicipio.gov.br/api/licitacoes',
-      params: { ano: options.year },
-      correlationId: options.correlationId,
-      signal: options.signal,
-    });
-    return JSON.parse(res.data).map(this.mapToProcurement);
-  }
-
-  async collectContracts() { return []; }
-  async collectPayments() { return []; }
-}
-```
-
-Use sempre `portalHttp` — é o que dá timeout, retry, limite de concorrência e log.
-
-**2.** Registre em `CollectionWorker.selectAdapter()`:
-
-```typescript
-if (url.includes('meumunicipio.gov.br')) return new MeuMunicipioAdapter();
-```
-
-**3.** Cadastre o município (interface ou API):
+1. Crie o adapter em `backend/src/adapters/`, implementando `PortalAdapter` (use sempre `portalHttp` — é o que dá timeout, retry, limite de concorrência e log).
+2. Registre em `CollectionWorker.selectAdapter()`.
+3. Cadastre o município (interface ou API):
 
 ```bash
 curl -X POST http://localhost:3001/api/municipalities \
@@ -436,7 +292,7 @@ curl -X POST http://localhost:3001/api/municipalities \
   -d '{"state":"SE","city":"Meu Município","ibgeCode":"2800000","transparencyPortalUrl":"https://meumunicipio.gov.br/portal"}'
 ```
 
-**4.** Dispare a coleta:
+4. Dispare a coleta:
 
 ```bash
 curl -X POST http://localhost:3001/api/collections \
@@ -446,30 +302,19 @@ curl -X POST http://localhost:3001/api/collections \
 
 ### Importação por planilha
 
-Para municípios sem adapter: **Importações** no menu → selecione município e tipo de dado → upload `.xlsx` ou `.csv` → o sistema detecta as colunas e sugere o mapeamento.
+Para municípios sem adapter: **Importações** no menu → selecione município e tipo de dado → upload `.xlsx` ou `.csv` → o sistema detecta as colunas e sugere o mapeamento (aliases como `numero_processo`, `objeto`, `modalidade`, `cnpj` etc. são reconhecidos automaticamente).
 
-Aliases reconhecidos automaticamente:
+## Coleta assíncrona e resiliência
 
-| Campo | Aliases |
-|---|---|
-| `processNumber` | numero_processo, num_processo, numero, nr_processo |
-| `object` | objeto, descricao, description, objeto_licitacao |
-| `modality` | modalidade, tipo_licitacao, tipo |
-| `estimatedValue` | valor_estimado, valor_previsto, vl_estimado |
-| `awardedValue` | valor_homologado, valor_adjudicado, valor_contratado |
-| `publicationDate` | data_publicacao, data_abertura, dt_publicacao |
-| `status` | situacao, status, situacao_licitacao |
-| `organ` | orgao, secretaria, unidade, setor |
-| `supplierName` | fornecedor, empresa, razao_social, contratado |
-| `supplierDocument` | cnpj, cpf, documento |
-
----
+- `POST /api/collections` cria o job e responde **201 imediatamente**. Nenhuma requisição de usuário fica presa esperando um portal. O `CollectionWorker` processa em background com claim atômico `pending → running`, então duas réplicas nunca coletam o mesmo job.
+- **Resiliência do cliente HTTP:** até 2 requisições simultâneas, com intervalo mínimo de 1s entre elas; cancelamento via `AbortSignal`; teto de resposta de 20MB; erros classificados (`DNS_ERROR`, `CONNECTION_REFUSED`, `TIMEOUT`, `TLS_ERROR`, `HTTP_4XX`, `HTTP_5XX`, `INVALID_RESPONSE`).
+- **Log:** uma linha por requisição, com `portal`, `endpoint`, `status`, `duration`, `attempt`, `error` e `correlationId`. Cabeçalhos sensíveis (`authorization`, `cookie`, `set-cookie`, `x-api-key`, `token`, `password`) são filtrados e nunca chegam ao log.
 
 ## Deploy via SSH
 
 ```bash
 ssh usuario@servidor
-git clone <repo> observatorio-gastos-publicos
+git clone https://github.com/Benevanio/observatorio-gastos-publicos.git observatorio-gastos-publicos
 cd observatorio-gastos-publicos
 cp .env.example .env
 ```
@@ -482,7 +327,7 @@ CORS_ORIGIN=https://seudominio.com.br
 LOG_LEVEL=info
 ```
 
-Suba:
+Suba e verifique:
 
 ```bash
 npm start
@@ -511,8 +356,6 @@ Restauração:
 cat backup-2026-09-23.sql | docker compose exec -T db psql -U observatorio -d observatorio
 ```
 
----
-
 ## Diagnóstico
 
 Antes de qualquer coisa, `npm run doctor`. Ele cobre DNS, TCP, Postgres e Redis de dentro do backend.
@@ -523,7 +366,7 @@ Antes de qualquer coisa, `npm run doctor`. Ele cobre DNS, TCP, Postgres e Redis 
 npm run logs:backend
 ```
 
-O entrypoint não engole mais erro nenhum. As causas prováveis aparecem nomeadas:
+O entrypoint não engole erro nenhum. As causas prováveis aparecem nomeadas:
 
 - `DATABASE_URL aponta para localhost dentro do container` — dentro do Docker o host é `db`. O entrypoint aborta de propósito.
 - `prisma migrate deploy falhou` — a migration é inválida ou conflita com o banco. **Não existe fallback para `db push --accept-data-loss`**; o container morre para você ver o erro em vez de perder dados em silêncio.
@@ -552,22 +395,6 @@ curl http://localhost:3000/api/municipalities   # SPA → proxy → API
 
 Se `localhost:3001/health` responde mas `localhost:3000/api/...` não, o problema está no proxy do nginx — veja `npm run logs:frontend`.
 
-### Portal lento ou fora do ar
-
-```bash
-curl http://localhost:3001/api/diagnostics/portals/metrics
-```
-
-Isolando a fase que falha (DNS, TCP, TLS ou HTTP):
-
-```bash
-curl -X POST http://localhost:3001/api/diagnostics/portals/probe \
-  -H 'Content-Type: application/json' \
-  -d '{"url":"https://portodafolha.se.gov.br/portal/licitacoes"}'
-```
-
-Uma coleta que falha registra o motivo classificado em `CollectionLog` e em `SystemLog` com o `correlationId`, que liga o job a todas as linhas `[PORTAL]` correspondentes.
-
 ### Prisma / OpenSSL
 
 ```bash
@@ -577,8 +404,6 @@ docker compose exec backend openssl version
 
 O `prisma generate` roda no build, não em runtime. Se o client parecer defasado, o caminho é `npm run rebuild`.
 
----
-
 ## Segurança e limites
 
 - Nenhum token, senha ou cookie é registrado em log.
@@ -587,11 +412,9 @@ O `prisma generate` roda no build, não em runtime. Se o client parecer defasado
 - `CORS_ORIGIN=*` é aceitável em desenvolvimento; em produção defina o domínio. O backend emite um aviso no log se subir com `*` em `NODE_ENV=production`.
 - Troque `POSTGRES_PASSWORD` antes de expor o serviço.
 
----
-
 ## Estrutura
 
-```
+```text
 .
 ├── docker-compose.yml          4 serviços, healthchecks, rede observatorio
 ├── .env.example                configuração completa e pronta
@@ -617,8 +440,16 @@ O `prisma generate` roda no build, não em runtime. Se o client parecer defasado
     └── src/                    React, páginas, services/api.ts
 ```
 
----
+## Como contribuir
+
+Contribuições são bem-vindas! Abra uma *issue* descrevendo a ideia, o problema ou o município/portal que você quer ver coberto. Para *pull requests*:
+
+1. Faça um fork e crie uma branch a partir da `master`.
+2. Suba o ambiente com `npm start` e rode `npm test` e `npm run lint` antes de enviar.
+3. Descreva o que mudou e como testar.
+
+Boas primeiras contribuições: novos adapters de portais, melhorias nos indicadores (regras R01–R10) e na importação por planilha.
 
 ## Licença
 
-MIT.
+MIT, conforme indicado no README original do projeto. **Atenção:** ainda não há um arquivo `LICENSE` no repositório — vale a pena adicioná-lo para formalizar a licença.
