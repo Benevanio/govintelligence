@@ -36,6 +36,8 @@ model Municipality {
   fiscalReports        FiscalReport[]
   collectionSchedules  CollectionSchedule[]
   changeEvents         ChangeEvent[]
+  aiAnalyses           AiAnalysis[]
+  reports              Report[]
 
   @@map("municipalities")
 }
@@ -506,6 +508,9 @@ model Alert {
   message           String
   status            String    @default("open") // open, acknowledged, resolved
   dedupeKey         String?   @unique
+  entityType        String?   // contract, supplier, api, municipality...
+  entityId          String?
+  municipalityId    String?
   metadata          Json?
   createdAt         DateTime  @default(now())
   acknowledgedAt    DateTime?
@@ -515,6 +520,7 @@ model Alert {
   incident          ApiIncident?     @relation(fields: [incidentId], references: [id])
 
   @@index([status, createdAt])
+  @@index([entityType, entityId, status])
   @@map("alerts")
 }
 
@@ -532,6 +538,7 @@ model User {
 
   sessions  AuthSession[]
   auditLogs AuditLog[]
+  aiAnalyses AiAnalysis[]
 
   @@index([role])
   @@map("users")
@@ -627,7 +634,7 @@ model FiscalEntry {
 /// duplicada entre réplicas; nextRunAt é a fonte da verdade do vencimento.
 model CollectionSchedule {
   id                String    @id @default(uuid())
-  kind              String    // collection, health_check, siconfi, ibge
+  kind              String    // collection, health_check, siconfi, ibge, report
   municipalityId    String?
   apiCatalogEntryId String?
   intervalMinutes   Int
@@ -786,4 +793,54 @@ model SupplierSanction {
   @@unique([registry, externalId])
   @@index([document])
   @@map("supplier_sanctions")
+}
+
+/// Análise gerada por IA (Fase 4). Só persiste saída cujas afirmações têm
+/// citação válida para registro do contexto coletado; afirmação sem citação
+/// é descartada antes de salvar. `inputSummary` nunca guarda segredo/chave.
+model AiAnalysis {
+  id             String   @id @default(uuid())
+  kind           String   // summarize, explain_variation, qa, executive_report
+  municipalityId String?
+  entityType     String?
+  entityId       String?
+  question       String?
+  inputSummary   Json?
+  output         Json     // {summary, claims:[{statement,kind,citations:[...]}]}
+  citations      Json     // citações validadas (fonte, URL, datas, trecho, confiança)
+  droppedClaims  Int      @default(0)
+  model          String
+  provider       String
+  promptTokens   Int?
+  completionTokens Int?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id], onDelete: SetNull)
+  createdBy      User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([municipalityId, createdAt])
+  @@index([kind, createdAt])
+  @@map("ai_analyses")
+}
+
+/// Relatório periódico gerado de dados reais coletados (diário/semanal).
+/// Sem dado no período, o conteúdo declara a ausência — nunca inventa.
+model Report {
+  id             String   @id @default(uuid())
+  kind           String   // daily, weekly
+  municipalityId String?
+  periodStart    DateTime
+  periodEnd      DateTime
+  title          String
+  markdown       String
+  data           Json
+  generatedBy    String   @default("manual") // manual, schedule
+  createdAt      DateTime @default(now())
+
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id], onDelete: SetNull)
+
+  @@index([kind, periodEnd])
+  @@index([municipalityId, createdAt])
+  @@map("reports")
 }

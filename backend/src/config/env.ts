@@ -96,6 +96,30 @@ export const env = {
     fetchMaxBytes: int('OSINT_FETCH_MAX_BYTES', 5 * 1024 * 1024),
     fetchTimeoutMs: int('OSINT_FETCH_TIMEOUT_MS', 15_000),
   },
+  ai: {
+    // Provedor de IA plugável (API compatível com OpenAI). Sem AI_API_KEY,
+    // os endpoints de IA respondem 503 declarado — nunca resposta falsa.
+    apiKey: str('AI_API_KEY', ''),
+    baseUrl: str('AI_BASE_URL', 'https://api.openai.com/v1'),
+    model: str('AI_MODEL', ''),
+    timeoutMs: int('AI_TIMEOUT_MS', 60_000),
+    maxContextRecords: int('AI_MAX_CONTEXT_RECORDS', 30),
+  },
+  alerts: {
+    // Webhook genérico opcional, assinado com HMAC-SHA256. Sem URL, nenhum
+    // envio externo é tentado nem fingido. E-mail/Telegram: sem infra nesta
+    // fase, declarados não configurados na rota de digest.
+    webhookUrl: str('ALERT_WEBHOOK_URL', ''),
+    webhookSecret: str('ALERT_WEBHOOK_SECRET', ''),
+    webhookTimeoutMs: int('ALERT_WEBHOOK_TIMEOUT_MS', 10_000),
+  },
+  anomalies: {
+    fiscalVariationPct: int('ANOMALY_FISCAL_VARIATION_PCT', 50),
+    payrollCeilingBrl: int('ANOMALY_PAYROLL_CEILING_BRL', 0), // 0 = teto desligado
+    payrollVariationPct: int('ANOMALY_PAYROLL_VARIATION_PCT', 50),
+    apiLatencyMs: int('ANOMALY_API_LATENCY_MS', 5_000),
+    apiErrorRatePct: int('ANOMALY_API_ERROR_RATE_PCT', 50),
+  },
   rateLimit: {
     windowMs: int('RATE_LIMIT_WINDOW_MS', 60_000),
     readPerIp: int('RATE_LIMIT_READ_PER_IP', 600),

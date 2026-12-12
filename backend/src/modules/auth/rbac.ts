@@ -46,6 +46,7 @@ export function requiredAccess(method: string, rawPath: string): Access {
 
   if (path.startsWith('/api/intelligence/osint/queries') && m === 'DELETE') return ADMIN;
   if (path.startsWith('/api/intelligence')) return ANALYST; // OSINT, fetch, sanções, correlação
+  if (path.startsWith('/api/analysis')) return ANALYST; // IA, anomalias, relatórios, digest
   if (path.startsWith('/api/schedules')) return ADMIN;
   if (path.startsWith('/api/integrations')) return ANALYST; // disparo SICONFI/IBGE
   if (path.startsWith('/api/logs')) return ADMIN;

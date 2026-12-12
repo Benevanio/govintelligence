@@ -391,6 +391,38 @@ Para municípios sem adapter: **Importações** no menu → selecione município
 - **Documentos**: versões imutáveis por hash e comparação em
   `GET /api/intelligence/documents/:id/compare`.
 
+## Análise (Fase 4)
+
+- **IA com citação obrigatória** (`POST /api/analysis/ai`, analyst+):
+  resumir contrato/documento, explicar variação fiscal ou de contrato,
+  Q&A sobre dados indexados (recuperação full-text) e relatório executivo
+  por município. O contexto vem só de registros coletados (com URL e
+  datas); conteúdo externo é tratado como dado, nunca instrução
+  (anti prompt-injection); toda afirmação precisa citar registro do
+  contexto — sem citação válida, é descartada. Fato, inferência e
+  hipótese são separados. Configure `AI_API_KEY`, `AI_BASE_URL`
+  (compatível com OpenAI) e `AI_MODEL`; **sem chave, a API responde 503
+  declarado** em vez de inventar resposta. Análises persistem em
+  `AiAnalysis` com citações, modelo e tokens quando o provedor informa.
+- **Anomalias A01–A06** (`POST /api/analysis/anomalies/run`, analyst+),
+  complementando o analyzer R01–R10: variação fiscal brusca, contrato sem
+  licitação correlacionada, fornecedor sancionado contratado durante a
+  sanção importada, remuneração acima do teto configurável, variação
+  mensal brusca de folha e degradação de API. Cada achado tem evidências
+  e linguagem de "merece análise humana" — nunca classificação de
+  corrupção/fraude. Limiares via `ANOMALY_*` no `.env`.
+- **Relatórios diário/semanal** (`POST/GET /api/analysis/reports`,
+  analyst+) gerados de dados reais do período e persistidos em Markdown
+  + JSON; seção sem dado declara a ausência. Agendáveis com
+  `kind=report` em `/api/schedules`.
+- **Alertas inteligentes**: digest agrupado por entidade e priorizado por
+  severidade em `GET /api/analysis/alerts/digest`; envio externo só por
+  webhook genérico assinado com HMAC-SHA256 (`ALERT_WEBHOOK_URL` +
+  `ALERT_WEBHOOK_SECRET`), com timeout/retry, via
+  `POST /api/analysis/alerts/digest/dispatch`. E-mail/Telegram não estão
+  configurados nesta fase e são declarados como tal — nenhum envio é
+  fingido.
+
 ## Coleta assíncrona e resiliência
 
 - `POST /api/collections` cria o job e responde **201 imediatamente**. Nenhuma requisição de usuário fica presa esperando um portal. O `CollectionWorker` processa em background com claim atômico `pending → running`, então duas réplicas nunca coletam o mesmo job.

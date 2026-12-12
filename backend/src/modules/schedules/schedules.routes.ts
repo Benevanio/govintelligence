@@ -4,7 +4,7 @@ import { prisma } from '../../database/prisma';
 import { SCHEDULE_KINDS, nextRunAfter, runDueSchedules } from './schedule.service';
 
 const scheduleBody = z.object({
-  kind: z.enum(['collection', 'health_check', 'siconfi', 'ibge']),
+  kind: z.enum(['collection', 'health_check', 'siconfi', 'ibge', 'report']),
   municipalityId: z.string().uuid().optional(),
   apiCatalogEntryId: z.string().uuid().optional(),
   intervalMinutes: z.number().int().min(1).max(60 * 24 * 31),
@@ -31,7 +31,7 @@ export async function schedulesRoutes(app: FastifyInstance) {
     if (body.kind === 'health_check' && !body.apiCatalogEntryId) {
       return reply.status(400).send({ error: 'health_check exige apiCatalogEntryId' });
     }
-    if (body.kind !== 'health_check' && !body.municipalityId) {
+    if (body.kind !== 'health_check' && body.kind !== 'report' && !body.municipalityId) {
       return reply.status(400).send({ error: `${body.kind} exige municipalityId` });
     }
     const schedule = await prisma.collectionSchedule.create({

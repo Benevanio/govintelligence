@@ -274,3 +274,26 @@ Validações ao vivo e decisões (evidência, não presunção):
 - **RBAC**: busca, documentos e grafo são leitura pública (dado público);
   consultas OSINT, execução, importações, fetch e recálculo exigem
   analyst+; excluir consulta é admin.
+
+## Fase 4 — Análise
+
+- **IA com citação obrigatória.** Provedor plugável compatível com OpenAI
+  via `AI_API_KEY`/`AI_BASE_URL`/`AI_MODEL`; sem chave, 503 declarado.
+  Contexto só de registros coletados com ref estável, URL e datas;
+  registros delimitados e instrução de sistema anti prompt-injection
+  (conteúdo externo é dado). Saída validada por schema; afirmação sem
+  citação para ref do contexto é descartada e contada. `AiAnalysis`
+  persiste saída, citações validadas, modelo e tokens. Provedor fake só
+  existe injetado em teste.
+- **Anomalias A01–A06** determinísticas sobre dado coletado (fiscal,
+  contrato sem licitação, sanção vigente, teto/variação de folha sem
+  expor CPF, degradação de API), persistidas como `AnalysisFinding` +
+  `Alert` deduplicado, sempre como evidência para análise humana.
+- **Relatórios** diário/semanal persistidos (`Report`, Markdown + JSON),
+  gerados de dados reais do período, agendáveis (`kind=report`); ausência
+  de dado é declarada.
+- **Alertas inteligentes**: priorização por severidade/recência,
+  agrupamento por entidade (`Alert.entityType/entityId/municipalityId`),
+  digest e webhook HMAC opcional com retry; e-mail/Telegram declarados
+  não configurados.
+- **RBAC**: `/api/analysis/*` é analyst+ integralmente.

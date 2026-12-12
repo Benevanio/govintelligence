@@ -3,6 +3,7 @@ import { prisma } from '../../database/prisma';
 import { runApiHealthCheck } from '../catalog/api-health.service';
 import { collectIbgeMunicipality } from '../integrations/ibge.service';
 import { collectSiconfiReport, FiscalReportType } from '../integrations/siconfi.service';
+import { generateReport } from '../analysis/analysis.service';
 
 /**
  * Agendamento por fonte com claim anti-duplicação.
@@ -14,8 +15,8 @@ import { collectSiconfiReport, FiscalReportType } from '../integrations/siconfi.
  * em lastError, nunca escondido.
  */
 
-export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge';
-export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge'];
+export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge' | 'report';
+export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge', 'report'];
 export const CLAIM_STALE_MS = 30 * 60 * 1000;
 
 export function nextRunAfter(from: Date, intervalMinutes: number): Date {
@@ -48,6 +49,15 @@ export const defaultExecutor: ScheduleExecutor = async (schedule) => {
     if (!schedule.apiCatalogEntryId) throw new Error('health_check exige apiCatalogEntryId.');
     const outcome = await runApiHealthCheck(schedule.apiCatalogEntryId as string);
     return outcome.skipped ? 'skipped:circuit_open' : outcome.ok ? 'success' : 'error';
+  }
+
+  if (kind === 'report') {
+    const report = await generateReport({
+      kind: params.kind === 'weekly' ? 'weekly' : 'daily',
+      municipalityId: (schedule.municipalityId as string) ?? undefined,
+      generatedBy: 'schedule',
+    });
+    return `report:${report.id}`;
   }
 
   if (!schedule.municipalityId) throw new Error(`${kind} exige municipalityId.`);
