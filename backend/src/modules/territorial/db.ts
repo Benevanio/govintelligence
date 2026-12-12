@@ -25,6 +25,12 @@ export interface Delegate {
 }
 
 export interface TerritorialDb {
+  // Municipality/CollectionSchedule existem no client antigo, mas os campos
+  // territoriais (territorialSource etc.) só existem após o generate novo;
+  // o delegate genérico mantém as consultas automáticas tipadas sem cast
+  // pontual espalhado pelo código.
+  municipality: Delegate;
+  collectionSchedule: Delegate;
   region: Delegate;
   state: Delegate;
   municipalInstitution: Delegate;

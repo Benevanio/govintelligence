@@ -6,15 +6,15 @@ import {
   FileSearch, History, CreditCard, Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { createCollection, getDashboardOverview, getMunicipalities } from '../services/api';
+import { createCollection, getDashboardOverview } from '../services/api';
 import {
   StatCard, LoadingPage, Disclaimer, PageHeader, EmptyState, ErrorState,
   SeverityBadge, SourceLink,
 } from '../components/ui';
 import { MunicipalityMap } from '../components/MunicipalityMap';
-import { formatCurrency, formatDate, formatDateTime, BRAZIL_STATES } from '../utils';
+import { UfMunicipalitySelect } from '../components/UfMunicipalitySelect';
+import { formatCurrency, formatDate, formatDateTime } from '../utils';
 import { useAuth } from '../auth/AuthContext';
-import type { Municipality } from '../types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -42,11 +42,6 @@ export function Dashboard() {
     queryKey: ['dashboard-overview', params],
     queryFn: () => getDashboardOverview(params),
   });
-  const { data: municipalities } = useQuery({
-    queryKey: ['municipalities'],
-    queryFn: () => getMunicipalities({ enabled: 'true' }),
-  });
-
   const collectMut = useMutation({
     mutationFn: () => {
       const now = new Date();
@@ -69,22 +64,12 @@ export function Dashboard() {
         description="Dados públicos coletados de fontes oficiais — consulta livre, sem login" />
 
       <div className="card p-4 flex flex-wrap gap-3 items-end" role="search" aria-label="Filtros do dashboard">
-        <div>
-          <label htmlFor="f-state" className="block text-xs font-medium text-gray-500 mb-1">UF</label>
-          <select id="f-state" value={state} onChange={(e) => setState(e.target.value)} className="input w-24">
-            <option value="">Todas</option>
-            {BRAZIL_STATES.map((uf) => <option key={uf} value={uf}>{uf}</option>)}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="f-mun" className="block text-xs font-medium text-gray-500 mb-1">Município</label>
-          <select id="f-mun" value={municipalityId} onChange={(e) => setMunicipalityId(e.target.value)} className="input w-52">
-            <option value="">Todos os municípios</option>
-            {(municipalities as Municipality[] | undefined)?.map((m) => (
-              <option key={m.id} value={m.id}>{m.city}/{m.state}</option>
-            ))}
-          </select>
-        </div>
+        <UfMunicipalitySelect
+          uf={state}
+          municipalityId={municipalityId}
+          allowAll
+          onChange={({ uf, municipalityId: id }) => { setState(uf); setMunicipalityId(id); }}
+        />
         <div>
           <label htmlFor="f-from" className="block text-xs font-medium text-gray-500 mb-1">De</label>
           <input id="f-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input w-40" />

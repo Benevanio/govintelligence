@@ -199,26 +199,16 @@ export interface SyncResult {
 }
 
 /**
- * Sincroniza a base territorial completa. 3 requisições à API oficial
- * (regiões, estados, municípios). Upserts em lotes; alterações viram
- * ChangeEvent; nada é apagado.
+ * Persiste regiões/estados/municípios já parseados do IBGE.
+ * `scopeUf` limita a reconciliação àquela UF (carga automática ao selecionar
+ * a UF): município de outra UF nunca é marcado como sumido da fonte.
  */
-export async function syncTerritorialBase(
-  fetcher: JsonFetcher = makeJsonFetcher('IBGE')
+async function persistTerritorial(
+  regions: IbgeRegion[],
+  states: IbgeState[],
+  municipalities: IbgeTerritorialMunicipality[],
+  scopeUf?: string
 ): Promise<SyncResult> {
-  const [regionsPayload, statesPayload, municipalitiesPayload] = await Promise.all([
-    fetcher({ url: `${IBGE_LOCALIDADES_URL}/regioes` }),
-    fetcher({ url: `${IBGE_LOCALIDADES_URL}/estados` }),
-    fetcher({ url: `${IBGE_LOCALIDADES_URL}/municipios` }),
-  ]);
-  const regions = parseRegions(regionsPayload);
-  const states = parseStates(statesPayload);
-  const municipalities = parseMunicipalities(municipalitiesPayload);
-  if (regions.length === 0 || states.length === 0 || municipalities.length === 0) {
-    throw new Error(
-      'IBGE Localidades retornou base vazia/incompleta — sincronização abortada sem alterar o cadastro.'
-    );
-  }
 
   const regionIdByIbge = new Map<number, string>();
   for (const r of regions) {
@@ -244,6 +234,7 @@ export async function syncTerritorialBase(
   }
 
   const existing = (await prisma.municipality.findMany({
+    ...(scopeUf ? { where: { state: scopeUf } } : {}),
     select: {
       id: true, ibgeCode: true, city: true, state: true,
     },
@@ -336,3 +327,55 @@ export async function syncTerritorialBase(
   };
 }
 
+/**
+ * Sincroniza a base territorial completa. 3 requisições à API oficial
+ * (regiões, estados, municípios). Upserts em lotes; alterações viram
+ * ChangeEvent; nada é apagado.
+ */
+export async function syncTerritorialBase(
+  fetcher: JsonFetcher = makeJsonFetcher('IBGE')
+): Promise<SyncResult> {
+  const [regionsPayload, statesPayload, municipalitiesPayload] = await Promise.all([
+    fetcher({ url: `${IBGE_LOCALIDADES_URL}/regioes` }),
+    fetcher({ url: `${IBGE_LOCALIDADES_URL}/estados` }),
+    fetcher({ url: `${IBGE_LOCALIDADES_URL}/municipios` }),
+  ]);
+  const regions = parseRegions(regionsPayload);
+  const states = parseStates(statesPayload);
+  const municipalities = parseMunicipalities(municipalitiesPayload);
+  if (regions.length === 0 || states.length === 0 || municipalities.length === 0) {
+    throw new Error(
+      'IBGE Localidades retornou base vazia/incompleta — sincronização abortada sem alterar o cadastro.'
+    );
+  }
+  return persistTerritorial(regions, states, municipalities);
+}
+
+/**
+ * Sincroniza só uma UF (carga automática ao selecionar a UF numa tela):
+ * GET /estados/{UF}/municipios na API oficial (validado ao vivo em
+ * 2026-12-12, ex.: SE → 200 com os municípios sergipanos). Regiões/estados
+ * vêm junto para manter os vínculos; a reconciliação fica restrita à UF.
+ */
+export async function syncTerritorialUf(
+  uf: string,
+  fetcher: JsonFetcher = makeJsonFetcher('IBGE')
+): Promise<SyncResult> {
+  const normalized = uf.toUpperCase();
+  const [regionsPayload, statesPayload, municipalitiesPayload] = await Promise.all([
+    fetcher({ url: `${IBGE_LOCALIDADES_URL}/regioes` }),
+    fetcher({ url: `${IBGE_LOCALIDADES_URL}/estados` }),
+    fetcher({ url: `${IBGE_LOCALIDADES_URL}/estados/${normalized}/municipios` }),
+  ]);
+  const regions = parseRegions(regionsPayload);
+  const states = parseStates(statesPayload);
+  const municipalities = parseMunicipalities(municipalitiesPayload).filter(
+    (m) => m.uf === normalized
+  );
+  if (regions.length === 0 || states.length === 0 || municipalities.length === 0) {
+    throw new Error(
+      `IBGE Localidades não retornou municípios para ${normalized} — nada foi cadastrado.`
+    );
+  }
+  return persistTerritorial(regions, states, municipalities, normalized);
+}

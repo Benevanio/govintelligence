@@ -3,6 +3,11 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../../database/prisma';
 import { diagnosePortal } from '../../lib/portal/portal-diagnostics';
+import {
+  ensureMunicipalitiesForUf,
+  ensureTerritorialBase,
+  isValidUf,
+} from '../territorial/auto-sync';
 
 const createSchema = z.object({
   state: z.string().length(2),
@@ -26,9 +31,20 @@ export async function municipalitiesRoutes(app: FastifyInstance) {
       enabled?: string;
     };
 
+    // Municípios são buscados automaticamente do IBGE: com UF, carrega
+    // aquela UF se ainda não estiver na base; sem UF e base vazia,
+    // sincroniza a base inteira. Ninguém precisa cadastrar município.
+    const autoSync =
+      state && isValidUf(state)
+        ? await ensureMunicipalitiesForUf(state)
+        : state
+          ? undefined
+          : await ensureTerritorialBase();
+    if (autoSync) reply.header('x-territorial-sync', autoSync.status);
+
     const municipalities = await prisma.municipality.findMany({
       where: {
-        ...(state && { state }),
+        ...(state && { state: state.toUpperCase() }),
         ...(enabled !== undefined && {
           enabled: enabled === 'true',
         }),

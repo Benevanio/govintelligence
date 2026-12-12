@@ -23,8 +23,16 @@ identificada, integração pendente.", "Status não verificado." etc.).
   proveniência registrada (`coordinateSource`); nunca estimada a partir do
   nome. A importação da malha (arquivos grandes, processamento geoespacial)
   é etapa separada documentada — o mapa plota só coordenada real existente.
-- Disparo: `POST /api/territorial/sync-ibge` (analyst+) ou agendamento
-  `kind=territorial_sync`. São 3 requisições à API oficial por sincronização.
+- Disparo automático (usuário final não cadastra município nem sincroniza):
+  na primeira subida com a base vazia o boot sincroniza em segundo plano e
+  cria o agendamento semanal `kind=territorial_sync`; ao selecionar uma UF
+  ainda não carregada em qualquer tela, a leitura pública busca aquela UF
+  (`GET /estados/{UF}/municipios`), persiste e responde com os municípios
+  (deduplicação de chamadas simultâneas + cooldown de 5 min após falha do
+  IBGE, com status `unavailable` declarado na resposta). Manual continua
+  existindo: `POST /api/territorial/sync-ibge` (analyst+).
+  `TERRITORIAL_AUTO_SYNC=false` desliga o automático. São 3 requisições à
+  API oficial por sincronização completa.
 - Reconciliação (20.9): renomeação, mudança de UF/região e retorno à fonte
   geram `ChangeEvent` com antes/depois; município que some da fonte vira
   `territorialStatus='not_in_source'` e é **preservado** — histórico nunca é

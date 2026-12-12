@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Play, CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
-import { getCollections, createCollection, getCollection, getMunicipalities } from '../services/api';
+import { getCollections, createCollection, getCollection } from '../services/api';
 import { PageHeader, LoadingPage, Pagination, ProgressBar, Modal } from '../components/ui';
-import { Collection, Municipality } from '../types';
+import { UfMunicipalitySelect } from '../components/UfMunicipalitySelect';
+import { Collection } from '../types';
 import { formatDateTime, MONTHS } from '../utils';
 import toast from 'react-hot-toast';
 
@@ -20,6 +21,7 @@ export function Collections() {
   const [showCreate, setShowCreate] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState({ municipalityId: '', year: new Date().getFullYear(), months: [7] });
+  const [uf, setUf] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['collections', page],
@@ -32,11 +34,6 @@ export function Collections() {
     queryFn: () => getCollection(selectedId!),
     enabled: !!selectedId,
     refetchInterval: selectedId ? 3000 : false,
-  });
-
-  const { data: municipalities } = useQuery({
-    queryKey: ['municipalities'],
-    queryFn: () => getMunicipalities({ enabled: 'true' }),
   });
 
   const createMut = useMutation({
@@ -130,13 +127,17 @@ export function Collections() {
       <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Nova Coleta de Dados">
         <form onSubmit={(e) => { e.preventDefault(); createMut.mutate(form); }} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Município *</label>
-            <select value={form.municipalityId} onChange={(e) => setForm({ ...form, municipalityId: e.target.value })} className="input" required>
-              <option value="">Selecione...</option>
-              {(municipalities as Municipality[] | undefined)?.map((m) => (
-                <option key={m.id} value={m.id}>{m.city}/{m.state}</option>
-              ))}
-            </select>
+            <UfMunicipalitySelect
+              uf={uf}
+              municipalityId={form.municipalityId}
+              onChange={({ uf: nextUf, municipalityId }) => {
+                setUf(nextUf);
+                setForm({ ...form, municipalityId });
+              }}
+            />
+            <p className="text-xs text-gray-500 mt-1">
+              Escolha a UF e o município carrega sozinho do IBGE — sem cadastro manual.
+            </p>
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Ano *</label>

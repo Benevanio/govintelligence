@@ -6,9 +6,13 @@ import { PageHeader, LoadingPage, EmptyState, StatusBadge, Modal } from '../comp
 import { Municipality } from '../types';
 import { BRAZIL_STATES } from '../utils';
 import toast from 'react-hot-toast';
+import { useAuth } from '../auth/AuthContext';
 
 export function Municipalities() {
   const qc = useQueryClient();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
+  const [uf, setUf] = useState('');
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({
@@ -16,15 +20,18 @@ export function Municipalities() {
     transparencyPortalUrl: '', enabled: true,
   });
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['municipalities'],
-    queryFn: () => getMunicipalities(),
+  // Selecionou a UF → municípios carregam sozinhos (API busca no IBGE e
+  // persiste se a UF ainda não estiver na base). Sem cadastro manual.
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ['municipalities', uf],
+    queryFn: () => getMunicipalities({ state: uf }),
+    enabled: !!uf,
   });
 
   const createMut = useMutation({
     mutationFn: createMunicipality,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['municipalities'] });
+      qc.invalidateQueries({ queryKey: ['municipalities', uf] });
       setShowCreate(false);
       toast.success('Município adicionado!');
     },
@@ -48,22 +55,41 @@ export function Municipalities() {
     <div className="space-y-6">
       <PageHeader
         title="Municípios"
-        description="Gerencie os municípios monitorados"
-        action={
-          <button onClick={() => setShowCreate(true)} className="btn-primary flex items-center gap-2">
-            <Plus size={16} /> Adicionar município
+        description="Escolha a UF e os municípios carregam automaticamente do IBGE — sem cadastro manual"
+        action={isAdmin ? (
+          <button onClick={() => setShowCreate(true)} className="btn-secondary flex items-center gap-2">
+            <Plus size={16} /> Cadastro manual (admin)
           </button>
-        }
+        ) : undefined}
       />
 
-      {}
-      <div className="relative max-w-xs">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar município..." className="input pl-9" />
+      <div className="flex flex-wrap gap-3 items-end">
+        <div>
+          <label className="block text-xs font-medium text-gray-500 mb-1">UF</label>
+          <select value={uf} onChange={(e) => setUf(e.target.value)} className="input w-24" aria-label="UF">
+            <option value="">Selecione</option>
+            {BRAZIL_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+          </select>
+        </div>
+        <div className="relative">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder={uf ? `Buscar em ${uf}...` : 'Escolha a UF primeiro'}
+            disabled={!uf} className="input pl-9" />
+        </div>
+        {uf && (
+          <span className="text-sm text-gray-500">
+            {isFetching ? `Carregando municípios de ${uf} do IBGE…` : `${filtered.length} municípios`}
+          </span>
+        )}
       </div>
 
-      {isLoading ? <LoadingPage /> : (
+      {!uf ? (
+        <div className="card">
+          <EmptyState icon={Building2} title="Escolha uma UF"
+            description="Selecione o estado acima e os municípios dele carregam automaticamente do IBGE." />
+        </div>
+      ) : isLoading ? <LoadingPage /> : (
         <div className="card overflow-hidden">
           <table className="w-full">
             <thead className="bg-gray-50 dark:bg-gray-900/50">
@@ -79,9 +105,10 @@ export function Municipalities() {
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {filtered.length === 0 ? (
                 <tr><td colSpan={6} className="py-10">
-                  <EmptyState icon={Building2} title="Nenhum município cadastrado"
-                    description="Adicione um município para começar a monitorar"
-                    action={<button onClick={() => setShowCreate(true)} className="btn-primary">+ Adicionar</button>} />
+                  <EmptyState icon={Building2} title="Nenhum município encontrado"
+                    description={search
+                      ? `Nada para “${search}” em ${uf}.`
+                      : 'Fonte identificada, mas atualmente indisponível (IBGE). Tente de novo em alguns minutos.'} />
                 </td></tr>
               ) : filtered.map((m) => (
                 <tr key={m.id} className="hover:bg-gray-50 dark:hover:bg-gray-900/20">
@@ -121,7 +148,7 @@ export function Municipalities() {
       )}
 
       {}
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Adicionar Município">
+      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Cadastro manual de município (admin)">
         <form onSubmit={(e) => { e.preventDefault(); createMut.mutate(form); }} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
