@@ -39,27 +39,59 @@ export async function intelligenceRoutes(app: FastifyInstance) {
     return reply.send({ items });
   });
 
-  const queryBody = z.object({
-    name: z.string().min(3).max(120),
-    template: z.string().min(3).max(500),
-    institution: z.string().max(160).optional(),
+  // Criação e atualização têm schemas separados: name/template são
+  // obrigatórios e não-vazios na criação (coerente com OsintQuery no
+  // Prisma); no PATCH, campo ausente significa "não alterar" — sem
+  // default reaplicado e sem objeto parcial alimentando o create.
+  const queryCreateBody = z.object({
+    name: z.string().trim().min(3).max(120),
+    template: z.string().trim().min(3).max(500),
+    institution: z.string().trim().max(160).optional(),
     category: z.enum(['diario_oficial', 'edital', 'contrato', 'relatorio', 'geral']).default('geral'),
     enabled: z.boolean().default(true),
     intervalMinutes: z.number().int().min(60).optional(),
   });
 
+  const queryUpdateBody = z.object({
+    name: z.string().trim().min(3).max(120).optional(),
+    template: z.string().trim().min(3).max(500).optional(),
+    institution: z.string().trim().max(160).nullable().optional(),
+    category: z.enum(['diario_oficial', 'edital', 'contrato', 'relatorio', 'geral']).optional(),
+    enabled: z.boolean().optional(),
+    intervalMinutes: z.number().int().min(60).nullable().optional(),
+  });
+
   app.post('/osint/queries', async (req, reply) => {
-    const body = queryBody.parse(req.body);
+    const body = queryCreateBody.parse(req.body);
     parseOsintTemplate(body.template); // valida operadores/variáveis
-    const item = await prisma.osintQuery.create({ data: body });
+    const item = await prisma.osintQuery.create({
+      data: {
+        name: body.name,
+        template: body.template,
+        institution: body.institution,
+        category: body.category,
+        enabled: body.enabled,
+        intervalMinutes: body.intervalMinutes,
+      },
+    });
     return reply.status(201).send(item);
   });
 
   app.patch('/osint/queries/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const body = queryBody.partial().parse(req.body);
+    const body = queryUpdateBody.parse(req.body);
     if (body.template) parseOsintTemplate(body.template);
-    const item = await prisma.osintQuery.update({ where: { id }, data: body });
+    const item = await prisma.osintQuery.update({
+      where: { id },
+      data: {
+        ...(body.name !== undefined && { name: body.name }),
+        ...(body.template !== undefined && { template: body.template }),
+        ...(body.institution !== undefined && { institution: body.institution }),
+        ...(body.category !== undefined && { category: body.category }),
+        ...(body.enabled !== undefined && { enabled: body.enabled }),
+        ...(body.intervalMinutes !== undefined && { intervalMinutes: body.intervalMinutes }),
+      },
+    });
     return reply.send(item);
   });
 
@@ -228,11 +260,14 @@ export async function intelligenceRoutes(app: FastifyInstance) {
         items: z
           .array(
             z.object({
-              document: z.string().min(11).max(20),
-              name: z.string().max(300).optional(),
-              sanctionType: z.string().max(200).optional(),
-              organ: z.string().max(300).optional(),
-              externalId: z.string().max(200),
+              // document é obrigatório no domínio: é a chave de correlação
+              // fornecedor ↔ sanção CEIS/CNEP. Registro sem documento não
+              // entra — nada de valor fictício para preencher o campo.
+              document: z.string().trim().min(11).max(20),
+              name: z.string().trim().max(300).optional(),
+              sanctionType: z.string().trim().max(200).optional(),
+              organ: z.string().trim().max(300).optional(),
+              externalId: z.string().trim().min(1).max(200),
               sourceUrl: z.string().url().optional(),
             })
           )
@@ -244,8 +279,25 @@ export async function intelligenceRoutes(app: FastifyInstance) {
     for (const item of body.items) {
       await prisma.supplierSanction.upsert({
         where: { registry_externalId: { registry: body.registry, externalId: item.externalId } },
-        update: { ...item, collectedAt: new Date() },
-        create: { registry: body.registry, ...item, collectedAt: new Date() },
+        update: {
+          document: item.document,
+          name: item.name,
+          sanctionType: item.sanctionType,
+          organ: item.organ,
+          externalId: item.externalId,
+          sourceUrl: item.sourceUrl,
+          collectedAt: new Date(),
+        },
+        create: {
+          registry: body.registry,
+          document: item.document,
+          name: item.name,
+          sanctionType: item.sanctionType,
+          organ: item.organ,
+          externalId: item.externalId,
+          sourceUrl: item.sourceUrl,
+          collectedAt: new Date(),
+        },
       });
       upserted++;
     }
