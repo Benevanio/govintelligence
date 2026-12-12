@@ -2,10 +2,11 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   getContracts, getFiscal, getMunicipality, getMunicipalityStats,
-  getPayroll, getProcurements, getSupplierRanking,
+  getPayroll, getProcurements, getSupplierRanking, getTerritorialMunicipality,
 } from '../services/api';
+import { MappingPanel } from '../components/MappingPanel';
 import {
-  Disclaimer, EmptyState, ErrorState, LoadingPage, PageHeader, SourceLink, StatCard,
+  Disclaimer, EmptyState, ErrorState, LoadingPage, SourceLink, StatCard,
 } from '../components/ui';
 import { formatCurrency, formatDate, formatDateTime } from '../utils';
 
@@ -28,6 +29,10 @@ export function MunicipalityDetail() {
   const ranking = useQuery({ queryKey: ['supplier-ranking', id], queryFn: () => getSupplierRanking(id) });
   const fiscal = useQuery({ queryKey: ['fiscal', id], queryFn: () => getFiscal({ municipalityId: id }) });
   const payroll = useQuery({ queryKey: ['payroll', id], queryFn: () => getPayroll({ municipalityId: id }) });
+  const territorial = useQuery({
+    queryKey: ['territorial-municipality', id],
+    queryFn: () => getTerritorialMunicipality(id),
+  });
 
   if (municipality.isLoading) return <LoadingPage />;
   if (municipality.isError || !municipality.data) {
@@ -42,10 +47,41 @@ export function MunicipalityDetail() {
   );
   const perCapita = m.population && totalContracted > 0 ? totalContracted / m.population : null;
 
+  const coverage = territorial.data?.coverage;
+  const sourcesFound = (territorial.data?.sources ?? []).reduce(
+    (acc: number, group: Any) => acc + (group.sources?.length ?? 0), 0
+  );
+  const lastUpdate = territorial.data?.events?.[0]?.detectedAt;
+
   return (
     <div className="space-y-6">
-      <PageHeader title={`${m.city}/${m.state}`}
-        description={`IBGE ${m.ibgeCode ?? 'não informado'} · CNPJ ${m.cnpj ?? 'não informado'} · consulta pública, sem login`} />
+      <div>
+        <Link to="/municipalities" className="text-sm text-brand-800 dark:text-brand-300 hover:underline">
+          ← Voltar para municípios
+        </Link>
+        <h1 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white mt-1">
+          {m.city}/{m.state}
+        </h1>
+        <p className="text-sm text-gray-500 mt-1">
+          {m.population
+            ? `${m.population.toLocaleString('pt-BR')} habitantes (${m.populationYear ?? 'IBGE'}) · `
+            : 'População ainda não coletada · '}
+          {coverage
+            ? `cobertura comprovada de ${Math.round(coverage.coveragePercent)}% (${String(coverage.label).toLowerCase()})`
+            : 'ainda não mapeado'}
+          {lastUpdate ? ` · última atualização em ${formatDateTime(lastUpdate)}` : ''}
+        </p>
+      </div>
+
+      <section className="card p-5" aria-label="Mapeamento completo do município">
+        <h2 className="font-semibold text-lg mb-1">Mapeamento completo</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          Um botão busca tudo: fontes oficiais, licitações e contratos, dados
+          fiscais e população — com progresso passo a passo e fonte em cada dado.
+        </p>
+        <MappingPanel municipalityId={id} municipalityLabel={`${m.city}/${m.state}`} />
+      </section>
+
       <Disclaimer />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         <StatCard title="Licitações" value={stats.data?.procurements?.count ?? m._count?.procurements ?? 0}
@@ -64,9 +100,42 @@ export function MunicipalityDetail() {
           Contratado per capita (contratos listados): <strong>{formatCurrency(perCapita)}</strong>
         </p>
       )}
-      {m.transparencyPortalUrl && (
-        <p className="text-sm">Portal da transparência: <SourceLink url={m.transparencyPortalUrl} label={m.transparencyPortalUrl} /></p>
-      )}
+      <section className="card p-5" aria-label="Fontes oficiais e pendências">
+        <h2 className="font-semibold mb-2">Fontes oficiais</h2>
+        {sourcesFound === 0 ? (
+          <p className="text-sm text-gray-500">
+            Nenhuma fonte oficial identificada ainda — fonte não identificada.
+            O mapeamento completo procura prefeitura, câmara, portal da
+            transparência e diário oficial.
+          </p>
+        ) : (
+          <ul className="space-y-1.5 text-sm">
+            {(territorial.data?.sources ?? []).flatMap((group: Any) =>
+              (group.sources ?? []).map((source: Any) => (
+                <li key={source.id}>
+                  <strong>{group.label}:</strong>{' '}
+                  <a href={source.url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline break-all">
+                    {source.url}
+                  </a>{' '}
+                  <span className="text-xs text-gray-400">({source.status})</span>
+                </li>
+              ))
+            )}
+          </ul>
+        )}
+        {coverage?.pending?.length > 0 && (
+          <p className="text-sm text-gray-500 mt-3">
+            Ainda falta comprovar: {coverage.pending.join(', ').toLowerCase()}.
+          </p>
+        )}
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm text-gray-500">Detalhes técnicos</summary>
+          <p className="text-sm text-gray-500 mt-2">
+            Código IBGE {m.ibgeCode ?? 'não informado'} · CNPJ {m.cnpj ?? 'não informado'}
+            {m.transparencyPortalUrl ? <> · portal cadastrado: <SourceLink url={m.transparencyPortalUrl} label={m.transparencyPortalUrl} /></> : ''}
+          </p>
+        </details>
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="card p-5" aria-label="Contratos do município">

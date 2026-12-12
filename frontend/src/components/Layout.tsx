@@ -9,31 +9,48 @@ import {
 import { cn } from '../utils';
 import { ROLE_LABEL, useAuth, type Role } from '../auth/AuthContext';
 
-const navItems: { to: string; icon: typeof LayoutDashboard; label: string; end?: boolean; roles?: Role[] }[] = [
-  { to: '/', icon: LayoutDashboard, label: 'Dashboard', end: true },
-  { to: '/municipalities', icon: Building2, label: 'Municípios' },
-  { to: '/territorial', icon: Map, label: 'Painel nacional' },
-  { to: '/collections', icon: Database, label: 'Coletas', roles: ['admin', 'analyst'] },
-  { to: '/procurements', icon: FileText, label: 'Licitações' },
-  { to: '/contracts', icon: FileCheck, label: 'Contratos' },
-  { to: '/suppliers', icon: Users, label: 'Fornecedores' },
-  { to: '/payments', icon: CreditCard, label: 'Pagamentos' },
-  { to: '/analytics', icon: BarChart3, label: 'Análises' },
-  { to: '/findings', icon: AlertTriangle, label: 'Achados' },
-  { to: '/comparison', icon: GitCompare, label: 'Comparação' },
-  { to: '/imports', icon: Upload, label: 'Importações', roles: ['admin', 'analyst'] },
-  { to: '/reports', icon: FileBarChart, label: 'Relatórios' },
-  { to: '/search', icon: Search, label: 'Busca global' },
-  { to: '/catalog', icon: Activity, label: 'APIs monitoradas' },
-  { to: '/fiscal', icon: Landmark, label: 'Fiscal e folha' },
-  { to: '/osint', icon: FileSearch, label: 'OSINT / documentos' },
-  { to: '/correlation', icon: Network, label: 'Correlação' },
-  { to: '/analysis', icon: BrainCircuit, label: 'Análise e alertas' },
-  { to: '/schedules', icon: CalendarClock, label: 'Agendamentos', roles: ['admin'] },
-  { to: '/apoie', icon: Heart, label: 'Apoie o projeto' },
-  { to: '/sobre', icon: Info, label: 'Sobre' },
-  { to: '/admin/settings', icon: Settings, label: 'Configurações', roles: ['admin'] },
-  { to: '/logs', icon: ScrollText, label: 'Logs', roles: ['admin'] },
+type NavItem = { to: string; icon: typeof LayoutDashboard; label: string; end?: boolean; roles?: Role[] };
+
+/** Menu enxuto: o caminho principal primeiro; o resto agrupado. */
+const navGroups: { title?: string; items: NavItem[] }[] = [
+  {
+    items: [
+      { to: '/', icon: LayoutDashboard, label: 'Início', end: true },
+      { to: '/municipalities', icon: Building2, label: 'Municípios' },
+      { to: '/search', icon: Search, label: 'Busca' },
+      { to: '/catalog', icon: Activity, label: 'Monitoramento' },
+      { to: '/sobre', icon: Info, label: 'Sobre' },
+      { to: '/apoie', icon: Heart, label: 'Apoie o projeto' },
+    ],
+  },
+  {
+    title: 'Mais dados',
+    items: [
+      { to: '/territorial', icon: Map, label: 'Painel nacional' },
+      { to: '/procurements', icon: FileText, label: 'Licitações' },
+      { to: '/contracts', icon: FileCheck, label: 'Contratos' },
+      { to: '/suppliers', icon: Users, label: 'Fornecedores' },
+      { to: '/payments', icon: CreditCard, label: 'Pagamentos' },
+      { to: '/fiscal', icon: Landmark, label: 'Fiscal e folha' },
+      { to: '/findings', icon: AlertTriangle, label: 'Achados' },
+      { to: '/analytics', icon: BarChart3, label: 'Análises' },
+      { to: '/comparison', icon: GitCompare, label: 'Comparação' },
+      { to: '/reports', icon: FileBarChart, label: 'Relatórios' },
+      { to: '/osint', icon: FileSearch, label: 'Documentos públicos' },
+      { to: '/correlation', icon: Network, label: 'Correlação' },
+      { to: '/analysis', icon: BrainCircuit, label: 'Análise e alertas' },
+    ],
+  },
+  {
+    title: 'Operação',
+    items: [
+      { to: '/collections', icon: Database, label: 'Coletas', roles: ['admin', 'analyst'] },
+      { to: '/imports', icon: Upload, label: 'Importações', roles: ['admin', 'analyst'] },
+      { to: '/schedules', icon: CalendarClock, label: 'Agendamentos', roles: ['admin'] },
+      { to: '/admin/settings', icon: Settings, label: 'Configurações', roles: ['admin'] },
+      { to: '/logs', icon: ScrollText, label: 'Logs', roles: ['admin'] },
+    ],
+  },
 ];
 
 export function Layout() {
@@ -42,7 +59,12 @@ export function Layout() {
   const [search, setSearch] = useState('');
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const visibleNav = navItems.filter((item) => !item.roles || (user && item.roles.includes(user.role)));
+  const visibleGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.roles || (user && item.roles.includes(user.role))),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const handleLogout = async () => {
     await logout();
@@ -86,18 +108,29 @@ export function Layout() {
         </div>
 
         {}
-        <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
-          {visibleNav.map(({ to, icon: Icon, label, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => cn('sidebar-link', isActive && 'active')}
-              onClick={() => setSidebarOpen(false)}
-            >
-              <Icon size={16} />
-              {label}
-            </NavLink>
+        <nav className="flex-1 overflow-y-auto p-3" aria-label="Navegação principal">
+          {visibleGroups.map((group, groupIndex) => (
+            <div key={group.title ?? groupIndex} className={groupIndex > 0 ? 'mt-5' : ''}>
+              {group.title && (
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                  {group.title}
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {group.items.map(({ to, icon: Icon, label, end }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    className={({ isActive }) => cn('sidebar-link', isActive && 'active')}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
 
@@ -132,7 +165,7 @@ export function Layout() {
                     navigate(`/search?q=${encodeURIComponent(search.trim())}`);
                   }
                 }}
-                placeholder="Busca global: contrato, fornecedor, documento..." aria-label="Busca global"
+                placeholder="Buscar contrato, fornecedor, documento…" aria-label="Busca global"
                 className="w-full pl-9 pr-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>

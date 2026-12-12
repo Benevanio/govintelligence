@@ -47,6 +47,7 @@ export function requiredAccess(method: string, rawPath: string): Access {
     '/api/analysis/ai',
     '/api/settings/public',
     '/api/territorial', // painel nacional: leitura pública (Seção 20)
+    '/api/mapping', // progresso do mapeamento: leitura pública
   ];
   if (read && publicReadPrefixes.some((p) => path === p || path.startsWith(`${p}/`))) {
     return 'public';
@@ -67,6 +68,7 @@ export function requiredAccess(method: string, rawPath: string): Access {
     return ADMIN; // criar/editar/excluir município é administração
   }
   if (path.startsWith('/api/collections')) return m === 'DELETE' ? ADMIN : ANALYST;
+  if (path.startsWith('/api/mapping')) return ANALYST; // disparar/retomar mapeamento
   if (path.startsWith('/api/imports')) return ANALYST;
   if (path.startsWith('/api/analytics')) return ANALYST; // POST /run
   if (path.startsWith('/api/findings')) return m === 'DELETE' ? ADMIN : ANALYST;

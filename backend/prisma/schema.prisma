@@ -47,6 +47,7 @@ model Municipality {
   coverage             CoverageRecord?
   discoveryJobs        DiscoveryJob[]
   territorialEvents    TerritorialEvent[]
+  mappingRuns          MappingRun[]
 
   sources              Source[]
   procurements         Procurement[]
@@ -1170,4 +1171,48 @@ model TerritorialEvent {
   @@index([municipalityId, detectedAt])
   @@index([type, detectedAt])
   @@map("territorial_events")
+}
+
+/// Execução do "mapeamento completo" de um município (UX simples):
+/// um botão orquestra descoberta, coleta PNCP/portal, SICONFI, IBGE,
+/// health checks, correlação e cobertura, com progresso por etapa.
+/// Idempotente: no máximo uma execução ativa por município (garantido na
+/// aplicação); retomável: etapas concluídas não rodam de novo no retry.
+model MappingRun {
+  id             String    @id @default(uuid())
+  municipalityId String
+  status         String    @default("pending") // pending, running, completed, completed_with_warnings, failed
+  requestedById  String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  municipality Municipality  @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  steps        MappingStep[]
+
+  @@index([municipalityId, createdAt])
+  @@index([status, createdAt])
+  @@map("mapping_runs")
+}
+
+model MappingStep {
+  id         String    @id @default(uuid())
+  runId      String
+  key        String    // discovery, collection, siconfi, ibge_population, health_checks, correlation, coverage
+  label      String
+  position   Int
+  status     String    @default("pending") // pending, running, done, failed, unavailable
+  detail     String?
+  result     Json?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  run MappingRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, key])
+  @@index([runId, position])
+  @@map("mapping_steps")
 }

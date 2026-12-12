@@ -240,3 +240,33 @@ export const syncTerritorialIbge = () =>
   api.post('/territorial/sync-ibge').then((r) => r.data);
 export const enqueueTerritorialDiscovery = (data: Record<string, unknown>) =>
   api.post('/territorial/discovery/enqueue', data).then((r) => r.data);
+
+/** Mapeamento completo do município (botão único, progresso por etapa). */
+export interface MappingStep {
+  key: string;
+  label: string;
+  status: 'pending' | 'running' | 'done' | 'failed' | 'unavailable';
+  detail: string | null;
+  result: Record<string, unknown> | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+export interface MappingRun {
+  id: string;
+  municipalityId: string;
+  status: 'pending' | 'running' | 'completed' | 'completed_with_warnings' | 'failed';
+  progressPercent: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  steps: MappingStep[];
+  alreadyRunning?: boolean;
+}
+export const startMapping = (municipalityId: string): Promise<MappingRun> =>
+  api.post(`/mapping/municipalities/${municipalityId}/start`).then((r) => r.data);
+export const getLatestMapping = (municipalityId: string): Promise<{ run: MappingRun | null }> =>
+  api.get(`/mapping/municipalities/${municipalityId}/latest`).then((r) => r.data);
+export const getMappingRun = (runId: string): Promise<MappingRun> =>
+  api.get(`/mapping/runs/${runId}`).then((r) => r.data);
+export const retryMapping = (runId: string): Promise<MappingRun> =>
+  api.post(`/mapping/runs/${runId}/retry`).then((r) => r.data);

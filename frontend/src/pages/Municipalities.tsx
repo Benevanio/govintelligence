@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Building2, CheckCircle, XCircle, Zap } from 'lucide-react';
-import { getMunicipalities, createMunicipality, detectPortal } from '../services/api';
-import { PageHeader, LoadingPage, EmptyState, StatusBadge, Modal } from '../components/ui';
+import { Plus, Search, Building2, Play } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { getMunicipalities, createMunicipality } from '../services/api';
+import { PageHeader, LoadingPage, EmptyState, Modal } from '../components/ui';
 import { Municipality } from '../types';
 import { BRAZIL_STATES } from '../utils';
 import toast from 'react-hot-toast';
@@ -38,13 +39,6 @@ export function Municipalities() {
     onError: () => toast.error('Erro ao criar município'),
   });
 
-  const detectMut = useMutation({
-    mutationFn: detectPortal,
-    onSuccess: (data) => {
-      toast.success(`Portal detectado: ${data.adapterType}`);
-    },
-    onError: () => toast.error('Não foi possível detectar o portal'),
-  });
 
   const municipalities = (data as Municipality[] | undefined) || [];
   const filtered = municipalities.filter(
@@ -55,7 +49,7 @@ export function Municipalities() {
     <div className="space-y-6">
       <PageHeader
         title="Municípios"
-        description="Escolha a UF e os municípios carregam automaticamente do IBGE — sem cadastro manual"
+        description="1. Escolha a UF · 2. Escolha o município · 3. Inicie o mapeamento completo"
         action={isAdmin ? (
           <button onClick={() => setShowCreate(true)} className="btn-secondary flex items-center gap-2">
             <Plus size={16} /> Cadastro manual (admin)
@@ -95,53 +89,45 @@ export function Municipalities() {
             <thead className="bg-gray-50 dark:bg-gray-900/50">
               <tr>
                 <th className="table-header">Município</th>
-                <th className="table-header">IBGE</th>
-                <th className="table-header">Portal</th>
-                <th className="table-header">Licitações</th>
-                <th className="table-header">Status</th>
-                <th className="table-header">Ações</th>
+                <th className="table-header">Situação</th>
+                <th className="table-header">Ação</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {filtered.length === 0 ? (
-                <tr><td colSpan={6} className="py-10">
+                <tr><td colSpan={3} className="py-10">
                   <EmptyState icon={Building2} title="Nenhum município encontrado"
                     description={search
                       ? `Nada para “${search}” em ${uf}.`
                       : 'Fonte identificada, mas atualmente indisponível (IBGE). Tente de novo em alguns minutos.'} />
                 </td></tr>
-              ) : filtered.map((m) => (
+              ) : filtered.map((m) => {
+                const hasData = (m._count?.procurements ?? 0) > 0;
+                return (
                 <tr key={m.id} className="hover:bg-gray-50 dark:hover:bg-gray-900/20">
                   <td className="table-cell">
-                    <div className="font-medium text-gray-900 dark:text-white">{m.city}</div>
-                    <div className="text-xs text-gray-400">{m.state}</div>
+                    <Link to={`/municipalities/${m.id}`} className="font-medium text-gray-900 dark:text-white hover:underline">
+                      {m.city}/{m.state}
+                    </Link>
+                    <div className="text-xs text-gray-400">IBGE {m.ibgeCode || 'não informado'}</div>
                   </td>
-                  <td className="table-cell text-gray-500 font-mono text-xs">{m.ibgeCode || 'N/D'}</td>
-                  <td className="table-cell">
-                    {m.transparencyPortalUrl ? (
-                      <a href={m.transparencyPortalUrl} target="_blank" rel="noreferrer"
-                        className="text-blue-600 hover:underline text-xs truncate block max-w-[200px]">
-                        {m.transparencyPortalUrl.replace('https://', '')}
-                      </a>
-                    ) : <span className="text-gray-400 text-xs">Não configurado</span>}
-                  </td>
-                  <td className="table-cell text-center">{m._count?.procurements ?? 0}</td>
-                  <td className="table-cell">
-                    {m.enabled
-                      ? <span className="flex items-center gap-1 text-green-600 text-xs"><CheckCircle size={12} />Ativo</span>
-                      : <span className="flex items-center gap-1 text-gray-400 text-xs"><XCircle size={12} />Inativo</span>}
+                  <td className="table-cell text-sm text-gray-600 dark:text-gray-300">
+                    {hasData
+                      ? `${m._count?.procurements} licitação(ões) coletada(s)`
+                      : 'Ainda não mapeado'}
                   </td>
                   <td className="table-cell">
-                    <button
-                      onClick={() => detectMut.mutate(m.id)}
-                      disabled={detectMut.isPending}
-                      className="text-xs flex items-center gap-1 text-blue-600 hover:text-blue-800"
+                    <Link
+                      to={`/municipalities/${m.id}`}
+                      className="btn-primary inline-flex items-center gap-1.5 text-sm"
                     >
-                      <Zap size={12} /> Detectar portal
-                    </button>
+                      <Play size={14} /> {hasData ? 'Ver dados / atualizar' : 'Mapear este município'}
+                    </Link>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
+
             </tbody>
           </table>
         </div>

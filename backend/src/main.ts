@@ -6,6 +6,7 @@ import { closeRedis, getRedis } from './lib/redis';
 import { CollectionWorker } from './modules/collections/collection.worker';
 import { ScheduleWorker } from './modules/schedules/schedule.service';
 import { bootTerritorialAutoSync } from './modules/territorial/auto-sync';
+import { resumePendingMappings } from './modules/mapping/mapping.service';
 
 let app: FastifyInstance | null = null;
 let worker: CollectionWorker | null = null;
@@ -37,6 +38,8 @@ async function bootstrap() {
   // plano na primeira subida e fica agendada; selecionar uma UF também
   // carrega aquela UF na hora (ver territorial/auto-sync.ts).
   bootTerritorialAutoSync(app.log);
+  // Mapeamentos interrompidos por restart voltam à fila sozinhos.
+  void resumePendingMappings().catch((err) => app?.log.warn({ err }, 'Falha ao retomar mapeamentos pendentes'));
 }
 
 async function shutdown(signal: string) {

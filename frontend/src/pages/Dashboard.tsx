@@ -1,30 +1,28 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   Building2, FileText, FileCheck, AlertTriangle, Activity, Database,
   FileSearch, History, CreditCard, Users,
 } from 'lucide-react';
-import toast from 'react-hot-toast';
-import { createCollection, getDashboardOverview } from '../services/api';
+import { getDashboardOverview } from '../services/api';
 import {
   StatCard, LoadingPage, Disclaimer, PageHeader, EmptyState, ErrorState,
   SeverityBadge, SourceLink,
 } from '../components/ui';
 import { MunicipalityMap } from '../components/MunicipalityMap';
-import { UfMunicipalitySelect } from '../components/UfMunicipalitySelect';
+import { UfMunicipalitySelect, type MunicipalityOption } from '../components/UfMunicipalitySelect';
+import { MappingPanel } from '../components/MappingPanel';
 import { formatCurrency, formatDate, formatDateTime } from '../utils';
-import { useAuth } from '../auth/AuthContext';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const qc = useQueryClient();
-  const { hasRole } = useAuth();
   const [state, setState] = useState('');
   const [municipalityId, setMunicipalityId] = useState('');
+  const [selectedMunicipality, setSelectedMunicipality] = useState<MunicipalityOption | undefined>(undefined);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [source, setSource] = useState('');
@@ -42,17 +40,6 @@ export function Dashboard() {
     queryKey: ['dashboard-overview', params],
     queryFn: () => getDashboardOverview(params),
   });
-  const collectMut = useMutation({
-    mutationFn: () => {
-      const now = new Date();
-      return createCollection({ municipalityId, year: now.getFullYear(), months: [now.getMonth() + 1] });
-    },
-    onSuccess: () => {
-      toast.success('Coleta disparada');
-      qc.invalidateQueries({ queryKey: ['dashboard-overview'] });
-    },
-    onError: () => toast.error('Erro ao disparar coleta'),
-  });
 
   const s = data?.summary;
   const apisUp = data?.apis?.byStatus?.operational ?? 0;
@@ -60,16 +47,46 @@ export function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Central de Inteligência"
-        description="Dados públicos coletados de fontes oficiais — consulta livre, sem login" />
+      <PageHeader title="O que o governo do seu município está fazendo?"
+        description="Escolha o estado e a cidade: a gente busca os dados públicos oficiais para você. Consulta livre, sem login." />
 
-      <div className="card p-4 flex flex-wrap gap-3 items-end" role="search" aria-label="Filtros do dashboard">
+      <section className="card p-5 space-y-4" aria-label="Mapear um município em 3 passos">
+        <ol className="flex flex-wrap gap-x-6 gap-y-1 text-sm font-medium">
+          <li className={state ? 'text-green-700 dark:text-green-400' : ''}>1. Escolha a UF</li>
+          <li className={municipalityId ? 'text-green-700 dark:text-green-400' : state ? '' : 'text-gray-400'}>
+            2. Escolha o município
+          </li>
+          <li className={municipalityId ? '' : 'text-gray-400'}>3. Inicie o mapeamento completo</li>
+        </ol>
         <UfMunicipalitySelect
           uf={state}
           municipalityId={municipalityId}
-          allowAll
-          onChange={({ uf, municipalityId: id }) => { setState(uf); setMunicipalityId(id); }}
+          onChange={({ uf, municipalityId: id, municipality }) => {
+            setState(uf); setMunicipalityId(id); setSelectedMunicipality(municipality);
+          }}
         />
+        {municipalityId && selectedMunicipality ? (
+          <div className="border-t border-gray-100 dark:border-gray-700 pt-4 space-y-3">
+            <MappingPanel
+              municipalityId={municipalityId}
+              municipalityLabel={`${selectedMunicipality.city}/${selectedMunicipality.state}`}
+            />
+            <Link to={`/municipalities/${municipalityId}`} className="btn-secondary inline-flex">
+              Ver dados de {selectedMunicipality.city}
+            </Link>
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">
+            {state
+              ? 'Agora escolha o município — a lista já carregou do IBGE.'
+              : 'Comece pela UF: os municípios dela carregam sozinhos, sem cadastro.'}
+          </p>
+        )}
+      </section>
+
+      <details className="card p-4">
+        <summary className="cursor-pointer text-sm font-medium">Filtros avançados do painel</summary>
+      <div className="flex flex-wrap gap-3 items-end mt-4" role="search" aria-label="Filtros do dashboard">
         <div>
           <label htmlFor="f-from" className="block text-xs font-medium text-gray-500 mb-1">De</label>
           <input id="f-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input w-40" />
@@ -93,6 +110,7 @@ export function Dashboard() {
           </select>
         </div>
       </div>
+      </details>
 
       <Disclaimer />
 
@@ -102,14 +120,14 @@ export function Dashboard() {
         <div className="card">
           <EmptyState icon={Database} title="Nenhum dado coletado ainda"
             description="Ainda não há contratos, licitações ou pagamentos coletados para os filtros selecionados. Nada é exibido sem fonte real."
-            action={hasRole('admin', 'analyst') && municipalityId ? (
-              <button onClick={() => collectMut.mutate()} disabled={collectMut.isPending} className="btn-primary">
-                {collectMut.isPending ? 'Disparando…' : 'Coletar agora'}
-              </button>
-            ) : hasRole('admin', 'analyst') ? (
-              <span className="text-sm text-gray-500">Selecione um município para disparar a coleta.</span>
+            action={municipalityId ? (
+              <span className="text-sm text-gray-500">
+                Use o botão “Iniciar mapeamento completo” no topo desta página para buscar os dados deste município.
+              </span>
             ) : (
-              <Link to="/municipalities" className="btn-secondary">Ver municípios monitorados</Link>
+              <span className="text-sm text-gray-500">
+                Escolha uma UF e um município no topo desta página para começar.
+              </span>
             )} />
         </div>
       ) : (

@@ -1,0 +1,445 @@
+import { prisma } from '../../database/prisma';
+import { tdb } from '../territorial/db';
+import { enqueueDiscovery, runDiscoveryJob } from '../territorial/discovery';
+import { recomputeCoverage } from '../territorial/coverage';
+import { collectSiconfiReport } from '../integrations/siconfi.service';
+import { collectIbgeMunicipality } from '../integrations/ibge.service';
+import { runApiHealthCheck } from '../catalog/api-health.service';
+import { recalculateCorrelations } from '../intelligence/intelligence.service';
+import { collectionQueue } from '../collections/collection.queue';
+
+/**
+ * "Mapeamento completo" do município: um botão, progresso passo a passo.
+ *
+ * Orquestra o que já existe — descoberta de fontes, coleta (portal + PNCP),
+ * SICONFI, população IBGE, health checks das fontes nacionais, correlação
+ * e matriz de cobertura. Cada etapa executa de verdade ou declara
+ * indisponível/falhou com o motivo; nenhuma etapa é decorativa.
+ *
+ * Idempotente: uma execução ativa por município (clique repetido devolve a
+ * mesma). Retomável: retry só reexecuta etapas que falharam/ficaram
+ * indisponíveis; no boot, execuções pendentes/interrompidas voltam à fila.
+ */
+
+export const MAPPING_STEPS = [
+  { key: 'discovery', label: 'Procurar fontes oficiais (prefeitura, câmara, transparência…)' },
+  { key: 'collection', label: 'Coletar licitações e contratos (portal + PNCP)' },
+  { key: 'siconfi', label: 'Buscar dados fiscais (SICONFI/Tesouro)' },
+  { key: 'ibge_population', label: 'Atualizar população (IBGE)' },
+  { key: 'health_checks', label: 'Verificar se as fontes estão no ar' },
+  { key: 'correlation', label: 'Cruzar contratos, licitações e fornecedores' },
+  { key: 'coverage', label: 'Atualizar o nível de cobertura do município' },
+] as const;
+
+export type MappingStepKey = (typeof MAPPING_STEPS)[number]['key'];
+export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'unavailable';
+
+export interface StepOutcome {
+  status: 'done' | 'unavailable';
+  detail: string;
+  result?: Record<string, unknown>;
+}
+
+export interface MunicipalityLite {
+  id: string;
+  city: string;
+  state: string;
+  ibgeCode: string | null;
+  cnpj: string | null;
+}
+
+export interface MappingDeps {
+  discovery(m: MunicipalityLite): Promise<StepOutcome>;
+  collection(m: MunicipalityLite): Promise<StepOutcome>;
+  siconfi(m: MunicipalityLite): Promise<StepOutcome>;
+  ibgePopulation(m: MunicipalityLite): Promise<StepOutcome>;
+  healthChecks(m: MunicipalityLite): Promise<StepOutcome>;
+  correlation(m: MunicipalityLite): Promise<StepOutcome>;
+  coverage(m: MunicipalityLite): Promise<StepOutcome>;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function discoveryStep(m: MunicipalityLite): Promise<StepOutcome> {
+  const job = await enqueueDiscovery(m.id);
+  const done = await runDiscoveryJob(String(job.id));
+  const checkpoint = (done.checkpoint as Record<string, unknown> | undefined) ?? {};
+  const last = (checkpoint.lastRun as Record<string, unknown> | undefined) ?? {};
+  const identified = Number(last.identified ?? 0);
+  const pendingValidation = Number(last.pendingValidation ?? 0);
+  const providerNote = typeof checkpoint.providerNote === 'string' ? checkpoint.providerNote : undefined;
+  return {
+    status: 'done',
+    detail:
+      identified > 0
+        ? `${identified} fonte(s) oficial(is) identificada(s)` +
+          (pendingValidation > 0 ? `, ${pendingValidation} aguardando validação` : '') + '.'
+        : 'Nenhuma fonte oficial identificada ainda — fonte não identificada, nada foi inventado.' +
+          (providerNote ? ` ${providerNote}` : ''),
+    result: { identified, pendingValidation },
+  };
+}
+
+async function collectionStep(m: MunicipalityLite): Promise<StepOutcome> {
+  const now = new Date();
+  const months = Array.from({ length: now.getMonth() + 1 }, (_, i) => i + 1);
+  const collection = await prisma.collection.create({
+    data: { municipalityId: m.id, year: now.getFullYear(), months, status: 'pending', progress: 0 },
+  });
+  collectionQueue.add(collection.id);
+  // A coleta roda no worker existente; aqui acompanhamos até terminar
+  // (teto declarado de 10 min) para o progresso ser real, não otimista.
+  const deadline = Date.now() + 10 * 60 * 1000;
+  for (;;) {
+    const current = await prisma.collection.findUnique({ where: { id: collection.id } });
+    if (!current) throw new Error('Coleta desapareceu durante o mapeamento.');
+    if (current.status === 'done') {
+      return {
+        status: 'done',
+        detail: `${current.recordsFound} licitação(ões) encontrada(s), ${current.recordsNew} registro(s) novo(s)` +
+          (current.recordsError > 0 ? `, ${current.recordsError} com erro` : '') + '.',
+        result: {
+          collectionId: collection.id,
+          recordsFound: current.recordsFound,
+          recordsNew: current.recordsNew,
+          recordsUpdated: current.recordsUpdated,
+          recordsError: current.recordsError,
+        },
+      };
+    }
+    if (current.status === 'error') {
+      throw new Error(current.errorMessage ?? 'A coleta falhou sem detalhe registrado.');
+    }
+    if (Date.now() > deadline) {
+      throw new Error('A coleta não terminou em 10 minutos (worker de coleta está rodando?). Ela continua na fila; tente retomar o mapeamento depois.');
+    }
+    await sleep(2000);
+  }
+}
+
+async function siconfiStep(m: MunicipalityLite): Promise<StepOutcome> {
+  if (!m.ibgeCode) {
+    return { status: 'unavailable', detail: 'Município sem código IBGE: SICONFI não pode ser consultado.' };
+  }
+  const year = new Date().getFullYear();
+  const attempts: { type: 'RREO' | 'RGF' | 'DCA'; year: number; period?: number; power?: string; label: string }[] = [
+    { type: 'DCA', year: year - 1, label: `DCA ${year - 1}` },
+    { type: 'RREO', year, period: Math.min(6, Math.ceil((new Date().getMonth() + 1) / 2)), label: `RREO ${year}` },
+    { type: 'RREO', year: year - 1, period: 6, label: `RREO ${year - 1}` },
+    { type: 'RGF', year: year - 1, period: 3, power: 'E', label: `RGF ${year - 1}` },
+  ];
+  const got: string[] = [];
+  const errors: string[] = [];
+  for (const attempt of attempts) {
+    try {
+      const r = await collectSiconfiReport({
+        municipalityId: m.id, ibgeCode: m.ibgeCode,
+        type: attempt.type, year: attempt.year, period: attempt.period, power: attempt.power,
+      });
+      if (r.entries > 0) got.push(`${attempt.label} (${r.entries} itens)`);
+    } catch (err) {
+      errors.push(`${attempt.label}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (got.length > 0) {
+    return { status: 'done', detail: `Relatórios fiscais coletados: ${got.join(', ')}.`, result: { reports: got } };
+  }
+  if (errors.length === attempts.length) {
+    throw new Error(`SICONFI não respondeu: ${errors[0]}`);
+  }
+  return {
+    status: 'unavailable',
+    detail: 'O SICONFI não publicou relatórios fiscais deste município nos períodos consultados — informação não disponibilizada pela fonte.',
+  };
+}
+
+async function ibgePopulationStep(m: MunicipalityLite): Promise<StepOutcome> {
+  if (!m.ibgeCode) {
+    return { status: 'unavailable', detail: 'Município sem código IBGE: população não pode ser consultada.' };
+  }
+  const r = await collectIbgeMunicipality({ municipalityId: m.id, ibgeCode: m.ibgeCode });
+  if (!r.population) {
+    return { status: 'unavailable', detail: 'O IBGE não retornou estimativa de população para este município.' };
+  }
+  return {
+    status: 'done',
+    detail: `População: ${r.population.toLocaleString('pt-BR')} habitantes (${r.populationYear ?? 'ano não informado'}, IBGE).`,
+    result: { population: r.population, populationYear: r.populationYear ?? null },
+  };
+}
+
+async function healthChecksStep(): Promise<StepOutcome> {
+  const entries = await prisma.apiCatalogEntry.findMany({
+    where: { slug: { in: ['pncp-consulta', 'siconfi', 'ibge-localidades'] } },
+    select: { id: true, slug: true, name: true },
+  });
+  if (entries.length === 0) {
+    return {
+      status: 'unavailable',
+      detail: 'Fontes nacionais (PNCP, SICONFI, IBGE) ainda não estão no catálogo — nada para verificar.',
+    };
+  }
+  const parts: string[] = [];
+  for (const entry of entries) {
+    const outcome = await runApiHealthCheck(entry.id);
+    parts.push(
+      outcome.skipped === 'circuit_open'
+        ? `${entry.name}: verificação pausada (falhas recentes)`
+        : `${entry.name}: ${outcome.ok ? 'no ar' : 'fora do ar/indisponível'}`
+    );
+  }
+  return { status: 'done', detail: parts.join(' · ') + '.', result: { checked: entries.length } };
+}
+
+export const defaultMappingDeps: MappingDeps = {
+  discovery: discoveryStep,
+  collection: collectionStep,
+  siconfi: siconfiStep,
+  ibgePopulation: ibgePopulationStep,
+  healthChecks: healthChecksStep,
+  correlation: async () => {
+    const r = await recalculateCorrelations();
+    return {
+      status: 'done',
+      detail: `${r.links} vínculo(s) entre registros (${r.created} novo(s)).`,
+      result: { links: r.links, created: r.created },
+    };
+  },
+  coverage: async (m) => {
+    const r = await recomputeCoverage(m.id);
+    return {
+      status: 'done',
+      detail: `Cobertura comprovada: ${Math.round(r.coveragePercent)}% — ${r.statusLabel}.`,
+      result: { status: r.status, coveragePercent: r.coveragePercent, pending: r.pending },
+    };
+  },
+};
+
+const STEP_RUNNERS: Record<MappingStepKey, (deps: MappingDeps, m: MunicipalityLite) => Promise<StepOutcome>> = {
+  discovery: (d, m) => d.discovery(m),
+  collection: (d, m) => d.collection(m),
+  siconfi: (d, m) => d.siconfi(m),
+  ibge_population: (d, m) => d.ibgePopulation(m),
+  health_checks: (d, m) => d.healthChecks(m),
+  correlation: (d, m) => d.correlation(m),
+  coverage: (d, m) => d.coverage(m),
+};
+
+function serializeRun(run: Record<string, unknown>, steps: Record<string, unknown>[]) {
+  const doneCount = steps.filter((s) => ['done', 'failed', 'unavailable'].includes(String(s.status))).length;
+  return {
+    id: String(run.id),
+    municipalityId: String(run.municipalityId),
+    status: run.status,
+    progressPercent: steps.length ? Math.round((doneCount / steps.length) * 100) : 0,
+    startedAt: run.startedAt ?? null,
+    finishedAt: run.finishedAt ?? null,
+    createdAt: run.createdAt,
+    steps: steps
+      .slice()
+      .sort((a, b) => Number(a.position) - Number(b.position))
+      .map((s) => ({
+        key: s.key,
+        label: s.label,
+        status: s.status,
+        detail: s.detail ?? null,
+        result: s.result ?? null,
+        startedAt: s.startedAt ?? null,
+        finishedAt: s.finishedAt ?? null,
+      })),
+  };
+}
+
+export async function getMappingRun(runId: string) {
+  const run = await tdb.mappingRun.findUnique({ where: { id: runId } });
+  if (!run) return null;
+  const steps = await tdb.mappingStep.findMany({ where: { runId }, orderBy: { position: 'asc' } });
+  return serializeRun(run, steps);
+}
+
+export async function getLatestMappingRun(municipalityId: string) {
+  const run = await tdb.mappingRun.findFirst({
+    where: { municipalityId },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!run) return null;
+  return getMappingRun(String(run.id));
+}
+
+// Fila em processo (concorrência 2): o estado durável vive no banco, então
+// restart não perde a execução — boot reenfileira pendentes/interrompidas.
+const queue: string[] = [];
+const running = new Set<string>();
+let depsOverride: MappingDeps | null = null;
+
+export function setMappingDepsForTests(deps: MappingDeps | null): void {
+  depsOverride = deps;
+}
+
+function enqueue(runId: string): void {
+  if (running.has(runId) || queue.includes(runId)) return;
+  queue.push(runId);
+  drain();
+}
+
+function drain(): void {
+  while (running.size < 2 && queue.length > 0) {
+    const runId = queue.shift();
+    if (!runId) break;
+    running.add(runId);
+    void executeMappingRun(runId, depsOverride ?? defaultMappingDeps)
+      .catch((err) => console.error(`[MAPPING_ERROR] run=${runId}`, err))
+      .finally(() => {
+        running.delete(runId);
+        drain();
+      });
+  }
+}
+
+/**
+ * Inicia (ou devolve a execução ativa) o mapeamento completo.
+ * Clique repetido não duplica: idempotente por município.
+ */
+export async function startMapping(
+  municipalityId: string,
+  requestedById?: string
+): Promise<{ run: NonNullable<Awaited<ReturnType<typeof getMappingRun>>>; alreadyRunning: boolean }> {
+  const municipality = await prisma.municipality.findUnique({ where: { id: municipalityId } });
+  if (!municipality) throw new Error('Município não encontrado.');
+
+  const active = await tdb.mappingRun.findFirst({
+    where: { municipalityId, status: { in: ['pending', 'running'] } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (active) {
+    enqueue(String(active.id));
+    const run = await getMappingRun(String(active.id));
+    if (!run) throw new Error('Execução de mapeamento não encontrada.');
+    return { run, alreadyRunning: true };
+  }
+
+  const created = await tdb.mappingRun.create({
+    data: { municipalityId, status: 'pending', requestedById: requestedById ?? null },
+  });
+  await tdb.mappingStep.createMany({
+    data: MAPPING_STEPS.map((step, position) => ({
+      runId: created.id, key: step.key, label: step.label, position, status: 'pending',
+    })),
+  });
+  enqueue(String(created.id));
+  const run = await getMappingRun(String(created.id));
+  if (!run) throw new Error('Execução de mapeamento não encontrada.');
+  return { run, alreadyRunning: false };
+}
+
+/** Retoma uma execução: só etapas falhadas/indisponíveis rodam de novo. */
+export async function retryMapping(runId: string) {
+  const run = await tdb.mappingRun.findUnique({ where: { id: runId } });
+  if (!run) return null;
+  if (run.status === 'pending' || run.status === 'running') {
+    enqueue(runId);
+    return getMappingRun(runId);
+  }
+  await tdb.mappingStep.updateMany({
+    where: { runId, status: { in: ['failed', 'unavailable'] } },
+    data: { status: 'pending', detail: null, startedAt: null, finishedAt: null },
+  });
+  await tdb.mappingRun.update({
+    where: { id: runId },
+    data: { status: 'pending', finishedAt: null },
+  });
+  enqueue(runId);
+  return getMappingRun(runId);
+}
+
+/** Executa as etapas pendentes em ordem, persistindo cada transição. */
+export async function executeMappingRun(runId: string, deps: MappingDeps): Promise<void> {
+  const run = await tdb.mappingRun.findUnique({ where: { id: runId } });
+  if (!run) return;
+  const municipality = await prisma.municipality.findUnique({
+    where: { id: String(run.municipalityId) },
+    select: { id: true, city: true, state: true, ibgeCode: true, cnpj: true },
+  });
+  if (!municipality) {
+    await tdb.mappingRun.update({
+      where: { id: runId },
+      data: { status: 'failed', finishedAt: new Date() },
+    });
+    return;
+  }
+
+  await tdb.mappingRun.update({
+    where: { id: runId },
+    data: { status: 'running', startedAt: run.startedAt ?? new Date(), finishedAt: null },
+  });
+
+  const steps = await tdb.mappingStep.findMany({
+    where: { runId },
+    orderBy: { position: 'asc' },
+  });
+
+  for (const step of steps) {
+    if (step.status === 'done') continue; // retomada não repete o que deu certo
+    const key = String(step.key) as MappingStepKey;
+    const runner = STEP_RUNNERS[key];
+    await tdb.mappingStep.update({
+      where: { id: step.id },
+      data: { status: 'running', startedAt: new Date(), finishedAt: null, detail: null },
+    });
+    try {
+      const outcome = runner
+        ? await runner(deps, municipality)
+        : { status: 'unavailable' as const, detail: 'Etapa desconhecida nesta versão.' };
+      await tdb.mappingStep.update({
+        where: { id: step.id },
+        data: {
+          status: outcome.status,
+          detail: outcome.detail,
+          result: outcome.result ?? null,
+          finishedAt: new Date(),
+        },
+      });
+    } catch (err) {
+      await tdb.mappingStep.update({
+        where: { id: step.id },
+        data: {
+          status: 'failed',
+          detail: err instanceof Error ? err.message : String(err),
+          finishedAt: new Date(),
+        },
+      });
+    }
+  }
+
+  const finalSteps = await tdb.mappingStep.findMany({ where: { runId } });
+  const anyFailed = finalSteps.some((s) => s.status === 'failed');
+  const anyUnavailable = finalSteps.some((s) => s.status === 'unavailable');
+  const allDone = finalSteps.every((s) => s.status === 'done');
+  await tdb.mappingRun.update({
+    where: { id: runId },
+    data: {
+      status: allDone ? 'completed' : 'completed_with_warnings',
+      finishedAt: new Date(),
+    },
+  });
+  void anyFailed;
+  void anyUnavailable;
+}
+
+/** Boot: reenfileira execuções pendentes ou interrompidas por restart. */
+export async function resumePendingMappings(): Promise<number> {
+  const runs = await tdb.mappingRun.findMany({
+    where: { status: { in: ['pending', 'running'] } },
+    orderBy: { createdAt: 'asc' },
+    take: 50,
+  });
+  for (const run of runs) {
+    // Etapa marcada running num processo que morreu volta a pendente.
+    await tdb.mappingStep.updateMany({
+      where: { runId: run.id, status: 'running' },
+      data: { status: 'pending', startedAt: null },
+    });
+    enqueue(String(run.id));
+  }
+  return runs.length;
+}

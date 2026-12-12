@@ -42,6 +42,8 @@ export interface TerritorialDb {
   coverageRecord: Delegate;
   discoveryJob: Delegate;
   territorialEvent: Delegate;
+  mappingRun: Delegate;
+  mappingStep: Delegate;
 }
 
 export const tdb = prisma as unknown as TerritorialDb;
