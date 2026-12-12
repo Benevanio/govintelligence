@@ -3,6 +3,7 @@ import net from 'net';
 import tls from 'tls';
 import { env } from '../../config/env';
 import { portalHttp } from './portal-http-client';
+import { assertPublicHttpUrl, SsrfBlockedError } from '../security/ssrf-guard';
 import { PortalError, PortalErrorCode, codeFromNetworkError } from './portal-error';
 
 export interface PhaseResult {
@@ -52,6 +53,29 @@ export async function diagnosePortal(rawUrl: string): Promise<PortalDiagnostics>
         http: skipped('URL inválida'),
       },
       totalDurationMs: 0,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  // Anti-SSRF: nunca sondar destino interno/privado a pedido do usuário.
+  try {
+    await assertPublicHttpUrl(rawUrl);
+  } catch (err) {
+    const message = err instanceof SsrfBlockedError ? err.message : String(err);
+    return {
+      url: rawUrl,
+      host: parsed.hostname,
+      port: 0,
+      protocol: parsed.protocol.replace(':', ''),
+      reachable: false,
+      errorCode: 'SSRF_BLOCKED',
+      errorMessage: message,
+      phases: {
+        dns: skipped('bloqueado pela proteção anti-SSRF'),
+        tcp: skipped('bloqueado pela proteção anti-SSRF'),
+        http: skipped('bloqueado pela proteção anti-SSRF'),
+      },
+      totalDurationMs: round(performance.now() - started),
       checkedAt: new Date().toISOString(),
     };
   }

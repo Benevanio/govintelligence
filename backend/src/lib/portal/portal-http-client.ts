@@ -25,6 +25,8 @@ export interface PortalRequestOptions {
   cacheTtlSeconds?: number;
   signal?: AbortSignal;
   correlationId?: string;
+  /** Limite de redirects (health checks usam 0 para não seguir para destino não validado). */
+  maxRedirects?: number;
 }
 
 export interface PortalResponse {
@@ -122,6 +124,7 @@ export class PortalHttpClient {
             params: options.params,
             data: options.data,
             timeout: timeoutMs,
+            maxRedirects: options.maxRedirects ?? 5,
             signal: options.signal,
             headers: {
               'User-Agent': env.portal.userAgent,

@@ -1,4 +1,9 @@
-import { PortalAdapter, PortalCapabilities, CollectionOptions } from './portal.adapter.interface';
+import {
+  PortalAdapter,
+  PortalCapabilities,
+  CollectionOptions,
+  MunicipalityRef,
+} from './portal.adapter.interface';
 
 export class GenericMunicipalAdapter implements PortalAdapter {
   name = 'GenericMunicipalAdapter';
@@ -20,16 +25,16 @@ export class GenericMunicipalAdapter implements PortalAdapter {
     };
   }
 
-  async collectProcurements(_municipality: { city: string }, _options: CollectionOptions) {
+  async collectProcurements(_municipality: MunicipalityRef, _options: CollectionOptions) {
     console.log('[GenericMunicipalAdapter] No automatic collection available. Use spreadsheet import.');
     return [];
   }
 
-  async collectContracts(_municipality: { city: string }, _options: CollectionOptions) {
+  async collectContracts(_municipality: MunicipalityRef, _options: CollectionOptions) {
     return [];
   }
 
-  async collectPayments(_municipality: { city: string }, _options: CollectionOptions) {
+  async collectPayments(_municipality: MunicipalityRef, _options: CollectionOptions) {
     return [];
   }
 }

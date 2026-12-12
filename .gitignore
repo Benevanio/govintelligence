@@ -41,6 +41,9 @@ temp/
 
 *.log
 logs/
+# exceção: módulo de rotas de log do backend não é diretório de logs
+!backend/src/modules/logs/
+!backend/src/modules/logs/**
 *.log.*
 
 # ============================================================

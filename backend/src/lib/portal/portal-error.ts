@@ -18,6 +18,7 @@ export type PortalErrorCode =
   | 'RESPONSE_TOO_LARGE'
   | 'INVALID_RESPONSE'
   | 'ABORTED'
+  | 'SSRF_BLOCKED'
   | 'UNKNOWN';
 
 const RETRYABLE: ReadonlySet<PortalErrorCode> = new Set<PortalErrorCode>([

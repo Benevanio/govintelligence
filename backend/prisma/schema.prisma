@@ -27,13 +27,20 @@ model Municipality {
   imports              DataImport[]
   findings             AnalysisFinding[]
   collections          Collection[]
+  organUnits           OrganUnit[]
+  publicServants       PublicServant[]
+  payrollEntries       PayrollEntry[]
 
   @@map("municipalities")
 }
 
+/// Instância de coleta de uma fonte para um município. A definição da fonte
+/// (URL oficial, auth, rate limit, status) vive em ApiCatalogEntry; Source
+/// registra o uso/execução local. Ver docs/AUDITORIA.md.
 model Source {
-  id             String   @id @default(uuid())
-  municipalityId String
+  id                String   @id @default(uuid())
+  municipalityId    String
+  apiCatalogEntryId String?
   type           String   // api, scraping, csv_export, xlsx_import
   url            String?
   collectedAt    DateTime?
@@ -42,8 +49,10 @@ model Source {
   errorMessage   String?
   createdAt      DateTime @default(now())
 
-  municipality   Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  municipality    Municipality     @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  apiCatalogEntry ApiCatalogEntry? @relation(fields: [apiCatalogEntryId], references: [id])
 
+  @@index([apiCatalogEntryId])
   @@map("sources")
 }
 
@@ -65,6 +74,9 @@ model Procurement {
   sourceUrl         String?
   externalId        String?
   rawData           Json?
+  collectedAt       DateTime?
+  contentHash       String?
+  collectionMethod  String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -121,6 +133,9 @@ model Contract {
   sourceUrl      String?
   externalId     String?
   rawData        Json?
+  collectedAt    DateTime?
+  contentHash    String?
+  collectionMethod String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -162,6 +177,9 @@ model Payment {
   organ          String?
   externalId     String?
   rawData        Json?
+  collectedAt    DateTime?
+  contentHash    String?
+  collectionMethod String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -277,4 +295,218 @@ model SystemLog {
   createdAt DateTime @default(now())
 
   @@map("system_logs")
+}
+
+/// Órgão/unidade gestora do município (prefeitura, câmara, fundo, autarquia,
+/// secretaria...). É a dimensão que permite quebrar o dashboard por órgão,
+/// além de por município. `cnpj` é a chave natural quando a fonte publica.
+model OrganUnit {
+  id             String   @id @default(uuid())
+  municipalityId String
+  name           String
+  cnpj           String?
+  type           String?  // prefeitura, camara, fundo, autarquia, secretaria, outro
+  externalId     String?
+  sourceUrl      String?
+  rawData        Json?
+  collectedAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  municipality   Municipality    @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  publicServants PublicServant[]
+  payrollEntries PayrollEntry[]
+
+  @@unique([municipalityId, externalId])
+  @@unique([municipalityId, cnpj])
+  @@index([municipalityId, name])
+  @@map("organ_units")
+}
+
+/// Servidor público municipal. Fonte: portal de transparência do próprio
+/// município ou TCE estadual — NÃO o Portal da Transparência da CGU, que
+/// cobre só o Executivo Federal. CPF sempre como publicado (mascarado);
+/// nunca tentar reconstruir o número completo (LGPD/minimização).
+model PublicServant {
+  id             String    @id @default(uuid())
+  municipalityId String
+  organUnitId    String?
+  name           String
+  documentMasked String?   // CPF mascarado como publicado, ex.: ***.123.456-**
+  registration   String?   // matrícula
+  role           String?   // cargo/função
+  organ          String?   // lotação como texto, quando não há OrganUnit resolvido
+  employmentType String?   // efetivo, comissionado, temporario, eletivo, cedido...
+  admissionDate  DateTime?
+  status         String?   // ativo, inativo, pensionista...
+  externalId     String?
+  sourceUrl      String?
+  rawData        Json?
+  collectedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  municipality   Municipality   @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  organUnit      OrganUnit?     @relation(fields: [organUnitId], references: [id])
+  payrollEntries PayrollEntry[]
+
+  @@unique([municipalityId, externalId])
+  @@index([municipalityId, name])
+  @@index([municipalityId, registration])
+  @@map("public_servants")
+}
+
+/// Remuneração de um servidor numa competência (ano/mês). Uma linha por
+/// servidor/mês/fonte; `externalId` prefixado pela fonte (ex.: "SE-TCE:...")
+/// é a chave de deduplicação junto do município.
+model PayrollEntry {
+  id               String   @id @default(uuid())
+  municipalityId   String
+  publicServantId  String?
+  organUnitId      String?
+  year             Int
+  month            Int      // 1-12
+  role             String?
+  organ            String?
+  employmentType   String?
+  grossAmount      Decimal? @db.Decimal(15, 2) // remuneração bruta
+  deductionsAmount Decimal? @db.Decimal(15, 2) // descontos como publicados
+  netAmount        Decimal? @db.Decimal(15, 2) // líquido
+  externalId       String?
+  sourceUrl        String?
+  rawData          Json?
+  collectedAt      DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  municipality     Municipality   @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  publicServant    PublicServant? @relation(fields: [publicServantId], references: [id])
+  organUnit        OrganUnit?     @relation(fields: [organUnitId], references: [id])
+
+  @@unique([municipalityId, externalId])
+  @@index([municipalityId, year, month])
+  @@index([publicServantId, year, month])
+  @@map("payroll_entries")
+}
+
+/// Instituição responsável por uma fonte/API (CGU, Tesouro, IBGE, município...).
+model Institution {
+  id           String   @id @default(uuid())
+  slug         String   @unique
+  name         String
+  acronym      String?
+  sphere       String?  // federal, estadual, municipal, judiciario, legislativo, outro
+  officialUrl  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  apiCatalogEntries ApiCatalogEntry[]
+
+  @@map("institutions")
+}
+
+/// Entrada do catálogo de APIs/fontes governamentais (GovIntelligence Fase 1).
+/// `status` só vira "operational" com validação real registrada em
+/// validationEvidence/validatedAt; sem validação, "unverified" ou "candidate".
+model ApiCatalogEntry {
+  id                  String    @id @default(uuid())
+  slug                String    @unique
+  name                String
+  institutionId       String
+  description         String?
+  officialUrl         String
+  documentationUrl    String?
+  healthCheckUrl      String?   // URL leve para probe; default = officialUrl
+  authType            String    @default("none") // none, api_key, oauth2, certificate, unknown
+  methods             String[]  @default([])
+  format              String?   // json, xml, csv, html...
+  rateLimit           String?
+  updateFrequency     String?
+  version             String?
+  license             String?
+  classification      String?   // licitacoes, fiscal, localidades, sancoes, folha...
+  status              String    @default("unverified") // operational, degraded, down, unverified, candidate, deprecated
+  validatedAt         DateTime?
+  validationEvidence  String?   // URL chamada, resultado e data da validação
+  lastCheckedAt       DateTime?
+  lastStatusCode      Int?
+  lastLatencyMs       Int?
+  lastSchemaHash      String?
+  consecutiveFailures Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  institution         Institution      @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  healthChecks        ApiHealthCheck[]
+  incidents           ApiIncident[]
+  alerts              Alert[]
+  sources             Source[]
+
+  @@index([status])
+  @@index([classification])
+  @@map("api_catalog_entries")
+}
+
+/// Histórico imutável de probes de uma API (nunca sobrescrever).
+model ApiHealthCheck {
+  id                String   @id @default(uuid())
+  apiCatalogEntryId String
+  checkedAt         DateTime @default(now())
+  ok                Boolean
+  statusCode        Int?
+  latencyMs         Int?
+  errorCode         String?
+  errorMessage      String?
+  schemaHash        String?  // hash das chaves do JSON (detecção de mudança de schema)
+  contentHash       String?  // hash do corpo da resposta
+  schemaChanged     Boolean  @default(false)
+  method            String   @default("GET")
+
+  apiCatalogEntry   ApiCatalogEntry @relation(fields: [apiCatalogEntryId], references: [id], onDelete: Cascade)
+
+  @@index([apiCatalogEntryId, checkedAt])
+  @@map("api_health_checks")
+}
+
+/// Incidente de disponibilidade/schema de uma API, aberto e fechado por
+/// transições observadas nos health checks.
+model ApiIncident {
+  id                String    @id @default(uuid())
+  apiCatalogEntryId String
+  type              String    // downtime, schema_change, latency, http_error
+  status            String    @default("open") // open, resolved
+  title             String
+  detail            String?
+  openedAt          DateTime  @default(now())
+  resolvedAt        DateTime?
+
+  apiCatalogEntry   ApiCatalogEntry @relation(fields: [apiCatalogEntryId], references: [id], onDelete: Cascade)
+  alerts            Alert[]
+
+  @@index([apiCatalogEntryId, status])
+  @@map("api_incidents")
+}
+
+/// Alerta interno (dashboard). Canais externos (e-mail/webhook/Telegram)
+/// são fases futuras — nada aqui finge envio que não aconteceu.
+model Alert {
+  id                String    @id @default(uuid())
+  apiCatalogEntryId String?
+  incidentId        String?
+  type              String    // api_down, api_up, schema_change, collection_failure...
+  severity          String    @default("info") // info, warning, critical
+  title             String
+  message           String
+  status            String    @default("open") // open, acknowledged, resolved
+  dedupeKey         String?   @unique
+  metadata          Json?
+  createdAt         DateTime  @default(now())
+  acknowledgedAt    DateTime?
+  resolvedAt        DateTime?
+
+  apiCatalogEntry   ApiCatalogEntry? @relation(fields: [apiCatalogEntryId], references: [id], onDelete: Cascade)
+  incident          ApiIncident?     @relation(fields: [incidentId], references: [id])
+
+  @@index([status, createdAt])
+  @@map("alerts")
 }

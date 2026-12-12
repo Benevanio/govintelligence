@@ -16,6 +16,7 @@ import { exportsRoutes } from './modules/exports/exports.routes';
 import { logsRoutes } from './modules/logs/logs.routes';
 import { healthRoutes } from './modules/health/health.routes';
 import { diagnosticsRoutes } from './modules/diagnostics/diagnostics.routes';
+import { catalogRoutes } from './modules/catalog/catalog.routes';
 import { prisma } from './database/prisma';
 import { closeRedis, getRedis } from './lib/redis';
 import { PortalError } from './lib/portal/portal-error';
@@ -61,6 +62,7 @@ async function bootstrap() {
   await app.register(importsRoutes, { prefix: '/api/imports' });
   await app.register(exportsRoutes, { prefix: '/api/exports' });
   await app.register(logsRoutes, { prefix: '/api/logs' });
+  await app.register(catalogRoutes, { prefix: '/api/catalog' });
 
   app.setNotFoundHandler(async (request, reply) =>
     reply.status(404).send({

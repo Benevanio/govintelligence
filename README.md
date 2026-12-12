@@ -217,6 +217,7 @@ curl -X POST http://localhost:3001/api/diagnostics/portals/probe \
 | `/api/imports` | Importação de planilhas XLSX/CSV. |
 | `/api/exports` | Exportação em XLSX, CSV e PDF. |
 | `/api/logs` | Log do sistema. |
+| `/api/catalog` | Catálogo de APIs governamentais, health checks, incidentes e alertas (GovIntelligence). |
 
 Toda resposta de erro tem o formato `{ error, message }`, com código estável em `error`.
 
@@ -232,6 +233,9 @@ Municipality
   ├── Contract[]            contratos
   │     ├── ContractAmendment[]
   │     └── Payment[]
+  ├── OrganUnit[]           órgãos/unidades gestoras
+  ├── PublicServant[]       servidores
+  │     └── PayrollEntry[]  remuneração por competência (mês/ano)
   ├── Supplier[]
   ├── Payment[]
   ├── Expense[]
@@ -265,6 +269,29 @@ R05 nunca diz "fracionamento ilegal" — o texto gerado é "Recomenda-se verific
 Execução: `POST /api/analytics/run` com `{ municipalityId }`. Cada execução substitui os indicadores não arquivados do município.
 
 ## Fontes de dados
+
+Cada tipo de dado tem uma fonte primária — não existe uma API única de
+gastos municipais. O mapa completo, com camadas bronze/silver/gold,
+deduplicação, LGPD e roadmap, está em
+[docs/ARQUITETURA-DADOS.md](docs/ARQUITETURA-DADOS.md) e a auditoria da
+plataforma em [docs/AUDITORIA.md](docs/AUDITORIA.md). Resumo:
+
+| Dado | Fonte primária |
+| --- | --- |
+| Licitações e contratos | **PNCP** (API pública de consulta, sem chave) + portal municipal |
+| Pagamentos/empenhos, servidores e folha | **Portal do próprio município** / TCE estadual |
+| Fiscal agregado (RREO/RGF/DCA) | **SICONFI/Tesouro** (planejado) |
+| Municípios e população | **IBGE** (planejado) |
+| Sanções a fornecedores | **CGU CEIS/CNEP** (planejado) |
+
+> Atenção: o Portal da Transparência da CGU cobre o **Executivo Federal** —
+> ele não tem folha de servidor municipal nem contrato de prefeitura.
+> Folha municipal vem do portal de cada município ou do TCE estadual.
+
+O `PncpAdapter` (`backend/src/adapters/pncp.adapter.ts`) coleta contratações
+e contratos de qualquer município com código IBGE cadastrado, paginando a
+API de consulta do PNCP, e roda no worker como fonte complementar ao adapter
+municipal.
 
 ### Porto da Folha / SE (fonte inicial)
 

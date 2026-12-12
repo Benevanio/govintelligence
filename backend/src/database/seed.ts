@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { seedApiCatalog } from '../modules/catalog/catalog.seed-data';
 
 async function seed() {
   console.log('🌱 Seeding database...');
@@ -46,6 +47,8 @@ async function seed() {
   });
 
   console.log(`✅ Municipality created: ${socorro.city}/${socorro.state}`);
+
+  await seedApiCatalog();
 
   await createSampleData(portoDaFolha.id);
 

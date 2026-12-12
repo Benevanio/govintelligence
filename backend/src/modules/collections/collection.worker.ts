@@ -4,6 +4,7 @@ import { env } from '../../config/env';
 import { collectionQueue } from './collection.queue';
 import { PortoDaFolhaAdapter } from '../../adapters/porto-da-folha.adapter';
 import { GenericMunicipalAdapter } from '../../adapters/generic-municipal.adapter';
+import { PncpAdapter } from '../../adapters/pncp.adapter';
 import { PortalError } from '../../lib/portal/portal-error';
 
 export class CollectionWorker {
@@ -82,11 +83,29 @@ export class CollectionWorker {
       await this.log(collectionId, 'info', `Capacidades: ${JSON.stringify(capabilities)}`);
 
       await this.updateProgress(collectionId, 15, 'Coletando licitações...');
-      const procurements = await adapter.collectProcurements(collection.municipality, {
+      const collectOptions = {
         year: collection.year,
         months: collection.months,
         correlationId,
-      });
+      };
+      const procurements = await adapter.collectProcurements(collection.municipality, collectOptions);
+
+      // PNCP é a fonte nacional primária de contratações/contratos e
+      // complementa o portal municipal (que nem sempre publica tudo).
+      // Só roda com código IBGE, senão o filtro seria só por UF.
+      const pncp = collection.municipality.ibgeCode ? new PncpAdapter() : null;
+      if (pncp) {
+        try {
+          const pncpProcurements = await pncp.collectProcurements(
+            collection.municipality,
+            collectOptions
+          );
+          await this.log(collectionId, 'info', `${pncpProcurements.length} contratações encontradas no PNCP`);
+          procurements.push(...pncpProcurements);
+        } catch (err) {
+          await this.log(collectionId, 'warn', `Coleta PNCP (licitações) indisponível: ${err}`);
+        }
+      }
 
       await this.log(collectionId, 'info', `${procurements.length} licitações encontradas`);
 
@@ -103,13 +122,19 @@ export class CollectionWorker {
               })
             : null;
 
+          const { supplierName, supplierDocument, ...procData } = proc;
+          const data = { ...procData, collectedAt: new Date() };
           if (existing) {
-            await prisma.procurement.update({ where: { id: existing.id }, data: proc });
+            await prisma.procurement.update({ where: { id: existing.id }, data });
             recordsUpdated++;
           } else {
-            await prisma.procurement.create({ data: { ...proc, municipalityId: collection.municipalityId } });
+            await prisma.procurement.create({
+              data: { ...data, municipalityId: collection.municipalityId },
+            });
             recordsNew++;
           }
+          void supplierName;
+          void supplierDocument;
         } catch (err) {
           recordsError++;
           await this.log(collectionId, 'error', `Erro ao salvar licitação: ${err}`);
@@ -119,11 +144,20 @@ export class CollectionWorker {
       let contractsNew = 0;
       try {
         await this.updateProgress(collectionId, 60, 'Coletando contratos...');
-        const contracts = await adapter.collectContracts(collection.municipality, {
-          year: collection.year,
-          months: collection.months,
-          correlationId,
-        });
+        const contracts = await adapter.collectContracts(collection.municipality, collectOptions);
+
+        if (pncp) {
+          try {
+            const pncpContracts = await pncp.collectContracts(
+              collection.municipality,
+              collectOptions
+            );
+            await this.log(collectionId, 'info', `${pncpContracts.length} contratos encontrados no PNCP`);
+            contracts.push(...pncpContracts);
+          } catch (err) {
+            await this.log(collectionId, 'warn', `Coleta PNCP (contratos) indisponível: ${err}`);
+          }
+        }
 
         await this.log(collectionId, 'info', `${contracts.length} contratos encontrados`);
 
@@ -135,13 +169,23 @@ export class CollectionWorker {
                 })
               : null;
 
+            const { supplierName, supplierDocument, ...contractData } = contract;
+            const supplierId =
+              contractData.supplierId ??
+              (await this.upsertSupplier(supplierName, supplierDocument));
+            const data = {
+              ...contractData,
+              ...(supplierId ? { supplierId } : {}),
+              collectedAt: new Date(),
+            };
             if (!existing) {
               await prisma.contract.create({
-                data: { ...contract, municipalityId: collection.municipalityId },
+                data: { ...data, municipalityId: collection.municipalityId },
               });
               contractsNew++;
               recordsNew++;
             } else {
+              await prisma.contract.update({ where: { id: existing.id }, data });
               recordsUpdated++;
             }
           } catch {
@@ -232,6 +276,25 @@ export class CollectionWorker {
         },
       });
     }
+  }
+
+  private async upsertSupplier(
+    name?: string,
+    document?: string
+  ): Promise<string | undefined> {
+    if (!name && !document) return undefined;
+    if (document) {
+      const supplier = await prisma.supplier.upsert({
+        where: { document },
+        update: name ? { name } : {},
+        create: { name: name ?? document, document },
+      });
+      return supplier.id;
+    }
+    const existing = await prisma.supplier.findFirst({ where: { name } });
+    if (existing) return existing.id;
+    const created = await prisma.supplier.create({ data: { name: name as string } });
+    return created.id;
   }
 
   private selectAdapter(municipality: { transparencyPortalUrl: string | null; city: string }) {

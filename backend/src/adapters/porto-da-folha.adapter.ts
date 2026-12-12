@@ -7,6 +7,7 @@ import {
   PortalCapabilities,
   CollectionOptions,
   ProcurementData,
+  MunicipalityRef,
 } from './portal.adapter.interface';
 
 const BASE_URL = 'https://portodafolha.se.gov.br/portal';
@@ -74,7 +75,7 @@ export class PortoDaFolhaAdapter implements PortalAdapter {
   }
 
   async collectProcurements(
-    municipality: { city: string; state: string; transparencyPortalUrl: string | null },
+    municipality: MunicipalityRef,
     options: CollectionOptions
   ): Promise<ProcurementData[]> {
     const results: ProcurementData[] = [];
