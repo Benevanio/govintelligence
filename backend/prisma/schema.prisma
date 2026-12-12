@@ -670,3 +670,120 @@ model ChangeEvent {
   @@index([entityType, entityId])
   @@map("change_events")
 }
+
+/// Consulta OSINT configurável (Fase 3). Template com operadores de busca
+/// (site:, filetype:, intitle:, inurl:, after:, before:) e variáveis
+/// {{municipio}}, {{uf}}, {{dominio}}, {{ano}}. Execução só via provedor
+/// plugável legítimo (importação manual/CSV ou API oficial de busca com
+/// chave) — nunca scraping de buscador que proíba.
+model OsintQuery {
+  id               String    @id @default(uuid())
+  name             String    @unique
+  template         String
+  institution      String?
+  category         String    @default("geral") // diario_oficial, edital, contrato, relatorio, geral
+  enabled          Boolean   @default(true)
+  intervalMinutes  Int?
+  lastRunAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  documents        DiscoveredDocument[]
+
+  @@index([enabled, category])
+  @@map("osint_queries")
+}
+
+/// Documento público descoberto via OSINT. Proveniência completa: consulta
+/// de origem, buscador/provedor, data de descoberta, hash e status de
+/// validação. Dedup por URL normalizada (urlHash).
+model DiscoveredDocument {
+  id               String    @id @default(uuid())
+  osintQueryId     String?
+  municipalityId   String?
+  url              String
+  urlHash          String    @unique // sha256 da URL normalizada
+  title            String?
+  snippet          String?
+  provider         String    // manual_csv, google_cse
+  validationStatus String    @default("discovered") // discovered, validated, robots_blocked, fetch_error, rejected
+  contentHash      String?
+  metadata         Json?
+  discoveredAt     DateTime  @default(now())
+  lastFetchedAt    DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  osintQuery       OsintQuery?      @relation(fields: [osintQueryId], references: [id], onDelete: SetNull)
+  versions         DocumentVersion[]
+
+  @@index([validationStatus, discoveredAt])
+  @@index([municipalityId])
+  @@map("discovered_documents")
+}
+
+/// Versão imutável do conteúdo de um documento descoberto. Texto extraído
+/// só de formatos seguros (txt/html); PDF guarda hash/metadados sem
+/// executar nem interpretar conteúdo (sem lib de leitura de PDF no projeto).
+model DocumentVersion {
+  id           String   @id @default(uuid())
+  documentId   String
+  version      Int
+  contentHash  String
+  contentType  String?
+  byteSize     Int?
+  extractedText String?
+  fetchedAt    DateTime @default(now())
+  sourceUrl    String
+
+  document     DiscoveredDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+  @@unique([documentId, contentHash])
+  @@map("document_versions")
+}
+
+/// Vínculo de correlação entre entidades (Fase 3). Regra determinística,
+/// confiança 0-1 e evidências preservadas. Divergência entre fontes é
+/// evidência para análise humana, nunca acusação.
+model EntityLink {
+  id          String   @id @default(uuid())
+  fromType    String   // contract, procurement, supplier, payment, document, municipality, sanction
+  fromId      String
+  toType      String
+  toId        String
+  relation    String   // contract_procurement, contract_supplier, supplier_sanction, payment_contract, document_municipality, value_divergence
+  confidence  Float
+  method      String
+  evidence    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([fromType, fromId, toType, toId, relation])
+  @@index([fromType, fromId])
+  @@index([toType, toId])
+  @@map("entity_links")
+}
+
+/// Sanção CEIS/CNEP importada/coletada de fonte oficial (nunca inventada).
+/// Alimenta a correlação fornecedor↔sanção por CNPJ.
+model SupplierSanction {
+  id           String    @id @default(uuid())
+  registry     String    // CEIS, CNEP
+  document     String    // CNPJ/CPF como publicado na fonte
+  name         String?
+  sanctionType String?
+  organ        String?
+  startDate    DateTime?
+  endDate      DateTime?
+  sourceUrl    String?
+  externalId   String?
+  rawData      Json?
+  collectedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([registry, externalId])
+  @@index([document])
+  @@map("supplier_sanctions")
+}

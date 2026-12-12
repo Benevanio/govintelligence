@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { seedApiCatalog } from '../modules/catalog/catalog.seed-data';
+import { seedOsintQueries } from '../modules/intelligence/osint.seed-data';
 import { shouldSeedSampleData } from './seed-config';
 
 async function seed() {
@@ -52,6 +53,7 @@ async function seed() {
   console.log(`✅ Municipality created: ${socorro.city}/${socorro.state}`);
 
   await seedApiCatalog();
+  await seedOsintQueries();
 
   if (shouldSeedSampleData()) {
     console.log('⚠️  SEED_SAMPLE_DATA ativo fora de produção: inserindo dados de EXEMPLO (fictícios, marcados).');

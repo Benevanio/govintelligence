@@ -373,6 +373,24 @@ curl -X POST http://localhost:3001/api/collections \
 
 Para municípios sem adapter: **Importações** no menu → selecione município e tipo de dado → upload `.xlsx` ou `.csv` → o sistema detecta as colunas e sugere o mapeamento (aliases como `numero_processo`, `objeto`, `modalidade`, `cnpj` etc. são reconhecidos automaticamente).
 
+## Inteligência (Fase 3)
+
+- **OSINT**: consultas configuráveis com operadores (`site:`, `filetype:`,
+  `intitle:`, `inurl:`, `after:`, `before:`) em
+  `/api/intelligence/osint/queries`. Execução automática só pela API
+  oficial do Google Custom Search (`GOOGLE_CSE_API_KEY` + `GOOGLE_CSE_CX`);
+  sem chave, responde indisponível e o caminho é importar resultados por
+  CSV (`POST /api/intelligence/osint/import-results`, colunas `url,title,snippet`).
+  Documento descoberto só é buscado com anti-SSRF + `robots.txt` respeitado.
+- **Busca**: `GET /api/search?q=merenda&type=contract,procurement` —
+  full-text do PostgreSQL com ranking e proveniência.
+- **Correlação**: `POST /api/intelligence/correlations/recalculate`
+  (analyst+) liga contrato↔licitação↔fornecedor↔pagamento, sanções
+  CEIS/CNEP importadas e documentos descobertos, com confiança e
+  evidências; grafo em `GET /api/intelligence/entities/:type/:id/graph`.
+- **Documentos**: versões imutáveis por hash e comparação em
+  `GET /api/intelligence/documents/:id/compare`.
+
 ## Coleta assíncrona e resiliência
 
 - `POST /api/collections` cria o job e responde **201 imediatamente**. Nenhuma requisição de usuário fica presa esperando um portal. O `CollectionWorker` processa em background com claim atômico `pending → running`, então duas réplicas nunca coletam o mesmo job.

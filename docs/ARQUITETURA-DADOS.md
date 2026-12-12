@@ -225,3 +225,52 @@ Validações ao vivo e decisões (evidência, não presunção):
 - **ChangeEvent** em re-coleta de licitação, contrato, entrada fiscal e
   folha: campo, antes/depois, fonte, data. Histórico preservado;
   mudança não é classificação de irregularidade.
+
+## Fase 3 — inteligência implementada (2026-12-12)
+
+- **OSINT/dorks só de conteúdo público.** `OsintQuery` (template com
+  operadores `site:/filetype:/intitle:/inurl:/after:/before:` e variáveis
+  `{{municipio}}/{{uf}}/{{dominio}}/{{ano}}/{{orgao}}`, validação que
+  rejeita termo de credencial/enumeração) + `DiscoveredDocument` com
+  proveniência (consulta, provedor, descoberta, hash, status) e dedup por
+  URL normalizada. Biblioteca seed com 6 consultas (diário oficial,
+  editais, contratos, RGF, atas, PNCP) — template não executa nada sozinho.
+- **Provedor de busca plugável e legítimo.** Padrão: importação manual/CSV
+  de resultados (`POST /api/intelligence/osint/import-results`). Automático:
+  Google Custom Search JSON API oficial, só com `GOOGLE_CSE_API_KEY` +
+  `GOOGLE_CSE_CX`; sem chave, a execução responde 503
+  `OSINT_PROVIDER_UNAVAILABLE` — nunca resultado falso e nunca scraping da
+  página de resultados de buscador.
+- **Fetch de documento descoberto** com anti-SSRF em cada redirect,
+  respeito a `robots.txt` (5xx no robots adia por segurança), allowlist de
+  content-type (html/txt/csv/json/pdf), teto de tamanho configurável, sem
+  credenciais/cookies e sem executar conteúdo. HTML tem script/style
+  removidos na extração de texto. **PDF**: sem lib de leitura no projeto,
+  guarda hash/metadados e declara texto indisponível na comparação —
+  extração de PDF é evolução documentada, não fingida.
+- **Versões e comparação.** `DocumentVersion` imutável por hash; nova
+  versão divergente gera `ChangeEvent`. `GET
+  /api/intelligence/documents/:id/compare` devolve diff por linhas
+  (adicionadas/removidas/similaridade).
+- **Busca textual no PostgreSQL.** Colunas `search_vector` geradas
+  (tsvector 'portuguese' + GIN) em licitações, contratos, fornecedores,
+  achados e documentos descobertos; `GET /api/search?q=&type=` com
+  `websearch_to_tsquery`, ranking `ts_rank` e proveniência (fonte/URL/data).
+  **OpenSearch não foi adicionado**: o volume atual não justifica outro
+  cluster; a rota isola a troca futura quando houver escala que pague o
+  custo operacional.
+- **Motor de correlação determinístico.** `EntityLink` com método,
+  confiança 0-1 e evidências: contrato↔licitação (FK 1.0,
+  numeroControlePNCP 0.98), contrato↔fornecedor, pagamento↔contrato,
+  fornecedor↔sanção CEIS/CNEP por documento (só sanção importada de fonte
+  oficial via `POST /api/intelligence/sanctions/import` — nunca inventada),
+  documento↔município (domínio oficial/CNPJ citado) e divergência de valor
+  contrato×licitação como evidência para análise humana, nunca acusação.
+  `POST /api/intelligence/correlations/recalculate` (analyst+) e grafo
+  público em `GET /api/intelligence/entities/:type/:id/graph`.
+- **Alertas de inteligência** no `Alert` existente, deduplicados por
+  `dedupeKey`: documento descoberto, correlação fornecedor-sanção de alta
+  confiança e divergência entre fontes. Sem canal externo falso.
+- **RBAC**: busca, documentos e grafo são leitura pública (dado público);
+  consultas OSINT, execução, importações, fetch e recálculo exigem
+  analyst+; excluir consulta é admin.

@@ -88,6 +88,14 @@ export const env = {
     secret: str('AUTH_SECRET', ''),
     tokenTtlSeconds: int('AUTH_TOKEN_TTL_SECONDS', 8 * 60 * 60),
   },
+  osint: {
+    // API oficial de busca (opcional). Sem chave, execução OSINT declara
+    // indisponível; importação manual/CSV continua funcionando.
+    googleCseApiKey: str('GOOGLE_CSE_API_KEY', ''),
+    googleCseCx: str('GOOGLE_CSE_CX', ''),
+    fetchMaxBytes: int('OSINT_FETCH_MAX_BYTES', 5 * 1024 * 1024),
+    fetchTimeoutMs: int('OSINT_FETCH_TIMEOUT_MS', 15_000),
+  },
   rateLimit: {
     windowMs: int('RATE_LIMIT_WINDOW_MS', 60_000),
     readPerIp: int('RATE_LIMIT_READ_PER_IP', 600),

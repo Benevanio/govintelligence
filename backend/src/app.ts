@@ -25,6 +25,7 @@ import { diagnosticsRoutes } from './modules/diagnostics/diagnostics.routes';
 import { catalogRoutes } from './modules/catalog/catalog.routes';
 import { integrationsRoutes } from './modules/integrations/integrations.routes';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
+import { intelligenceRoutes, searchRoutes } from './modules/intelligence/intelligence.routes';
 
 export interface BuildAppOptions {
   authStore?: AuthStore;
@@ -88,6 +89,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(catalogRoutes, { prefix: '/api/catalog' });
   await app.register(integrationsRoutes, { prefix: '/api/integrations' });
   await app.register(schedulesRoutes, { prefix: '/api/schedules' });
+  await app.register(intelligenceRoutes, { prefix: '/api/intelligence' });
+  await app.register(searchRoutes, { prefix: '/api/search' });
 
   app.setNotFoundHandler(async (request, reply) =>
     reply.status(404).send({

@@ -34,6 +34,9 @@ export function requiredAccess(method: string, rawPath: string): Access {
     '/api/catalog',
     '/api/integrations/fiscal',
     '/api/integrations/change-events',
+    '/api/search',
+    '/api/intelligence/documents',
+    '/api/intelligence/entities',
   ];
   if (read && publicReadPrefixes.some((p) => path === p || path.startsWith(`${p}/`))) {
     // Alertas do catálogo são operacionais, não leitura pública.
@@ -41,6 +44,8 @@ export function requiredAccess(method: string, rawPath: string): Access {
     return 'public';
   }
 
+  if (path.startsWith('/api/intelligence/osint/queries') && m === 'DELETE') return ADMIN;
+  if (path.startsWith('/api/intelligence')) return ANALYST; // OSINT, fetch, sanções, correlação
   if (path.startsWith('/api/schedules')) return ADMIN;
   if (path.startsWith('/api/integrations')) return ANALYST; // disparo SICONFI/IBGE
   if (path.startsWith('/api/logs')) return ADMIN;
