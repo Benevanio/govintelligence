@@ -29,6 +29,7 @@ import { intelligenceRoutes, searchRoutes } from './modules/intelligence/intelli
 import { analysisRoutes } from './modules/analysis/analysis.routes';
 import { dashboardRoutes } from './modules/dashboard/dashboard.routes';
 import { settingsRoutes } from './modules/settings/settings.routes';
+import { territorialRoutes } from './modules/territorial/territorial.routes';
 
 export interface BuildAppOptions {
   authStore?: AuthStore;
@@ -113,6 +114,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(analysisRoutes, { prefix: '/api/analysis' });
   await app.register(dashboardRoutes, { prefix: '/api/dashboard' });
   await app.register(settingsRoutes, { prefix: '/api/settings' });
+  await app.register(territorialRoutes, { prefix: '/api/territorial' });
 
   app.setNotFoundHandler(async (request, reply) =>
     reply.status(404).send({

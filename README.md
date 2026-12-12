@@ -225,6 +225,14 @@ Testes: `npm test` (Jest, backend) · build: `npm run build`.
    limit compartilhado), performance (índices, cache, rotas lazy),
    observabilidade (logs JSON, `/metrics`, readiness real), backup/
    recuperação, deploy documentado e CI.
+7. **Territorial nacional** — cadastro oficial IBGE (regiões, 27 UFs,
+   todos os municípios), instituições e fontes por município com
+   evidência, comarcas (importador de fonte oficial de tribunal/CNJ),
+   Discovery Engine com validação, matriz de cobertura honesta e painel
+   nacional. Detalhes e limites reais em
+   [`docs/TERRITORIAL.md`](docs/TERRITORIAL.md): cadastro não é
+   monitoramento, e onde não há fonte evidenciada a plataforma diz
+   "Fonte não identificada" — sem falsa cobertura.
 
 ## Licença
 

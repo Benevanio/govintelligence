@@ -22,8 +22,31 @@ model Municipality {
   latitude             Float?   // coordenada real informada/coletada; nunca estimada
   longitude            Float?
   coordinateSource     String?  // proveniência da coordenada (ex.: cadastro manual, IBGE)
+  // Cadastro territorial oficial IBGE (Seção 20). Localidades NÃO fornece
+  // coordenadas: latitude/longitude só com fonte real (malha municipal/
+  // cadastro), nunca derivadas do nome.
+  stateId              String?
+  regionId             String?
+  immediateRegionCode  String?  // região geográfica imediata (IBGE)
+  immediateRegionName  String?
+  intermediateRegionCode String? // região geográfica intermediária (IBGE)
+  intermediateRegionName String?
+  microregionName      String?  // divisão legada IBGE, quando publicada
+  mesoregionName       String?
+  territorialStatus    String   @default("active") // active, not_in_source (preservado, nunca apagado)
+  territorialSource    String?  // ex.: IBGE Localidades /municipios
+  territorialSyncedAt  DateTime?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
+
+  stateRef             State?   @relation(fields: [stateId], references: [id])
+  regionRef            Region?  @relation(fields: [regionId], references: [id])
+  municipalInstitutions MunicipalInstitution[]
+  territorialSources   TerritorialSource[]
+  districtLinks        DistrictMunicipality[]
+  coverage             CoverageRecord?
+  discoveryJobs        DiscoveryJob[]
+  territorialEvents    TerritorialEvent[]
 
   sources              Source[]
   procurements         Procurement[]
@@ -900,4 +923,251 @@ model SiteSettings {
   updatedAt        DateTime @updatedAt
 
   @@map("site_settings")
+}
+
+/// Região oficial IBGE (Seção 20). Importada da API de Localidades.
+model Region {
+  id        String   @id @default(uuid())
+  ibgeId    Int      @unique
+  sigla     String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  states         State[]
+  municipalities Municipality[]
+
+  @@map("regions")
+}
+
+/// Unidade da Federação oficial IBGE (27, incluindo DF).
+model State {
+  id        String   @id @default(uuid())
+  ibgeId    Int      @unique
+  uf        String   @unique @db.VarChar(2)
+  name      String
+  regionId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  region         Region         @relation(fields: [regionId], references: [id])
+  municipalities Municipality[]
+
+  @@index([regionId])
+  @@map("states")
+}
+
+/// Instituição municipal/territorial catalogada COM evidência (Seção 20.2).
+/// Só existe registro quando há fonte; ausência é exibida como
+/// "Fonte não identificada", nunca preenchida por presunção.
+model MunicipalInstitution {
+  id                 String    @id @default(uuid())
+  municipalityId     String
+  branch             String    // executive, legislative, control, judiciary, other
+  kind               String    // prefeitura, camara, secretaria, procuradoria, controladoria, ouvidoria, tribunal_contas, ministerio_publico, tribunal_justica, universidade, hospital, autarquia, empresa_publica, consorcio, outro
+  name               String
+  officialUrl        String?
+  sourceUrl          String    // onde a existência foi evidenciada
+  verificationStatus String    @default("unverified") // unverified, verified, unavailable, rejected
+  evidence           String?
+  discoveredAt       DateTime  @default(now())
+  verifiedAt         DateTime?
+  metadata           Json?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  municipality Municipality        @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  sources      TerritorialSource[]
+  events       TerritorialEvent[]
+
+  @@index([municipalityId, branch, kind])
+  @@index([verificationStatus])
+  @@map("municipal_institutions")
+}
+
+/// Fonte territorial identificada (portal, diário, API...). Status honesto:
+/// identificada ≠ integrada ≠ monitorada (Seção 20.11).
+model TerritorialSource {
+  id              String    @id @default(uuid())
+  municipalityId  String
+  institutionId   String?
+  kind            String    // prefeitura_site, camara_site, transparencia, diario_oficial, licitacoes, contratos, servidores, despesas, receitas, obras, legislacao, api, dados_abertos, outro
+  url             String
+  domain          String
+  status          String    @default("pending_validation") // pending_validation, identified, integration_pending, integrated, monitoring_operational, unavailable, nonexistent, unverified
+  discoveryMethod String    // manual, known_url, osint_dork, official_directory, import
+  evidence        String?   // evidência da descoberta/validação
+  lastCheckedAt   DateTime?
+  lastCollectedAt DateTime?
+  lastError       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  municipality Municipality          @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  institution  MunicipalInstitution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  events       TerritorialEvent[]
+
+  @@unique([municipalityId, kind, url])
+  @@index([status])
+  @@index([domain])
+  @@map("territorial_sources")
+}
+
+/// Tribunal (estadual/federal) — estrutura judiciária independente (20.3).
+model Court {
+  id                 String   @id @default(uuid())
+  name               String
+  acronym            String?
+  uf                 String?  @db.VarChar(2)
+  sphere             String   @default("estadual") // estadual, federal, superior
+  officialUrl        String?
+  sourceUrl          String
+  verificationStatus String   @default("unverified") // unverified, verified, unavailable, rejected
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  districts JudicialDistrict[]
+
+  @@unique([name, uf])
+  @@map("courts")
+}
+
+/// Comarca. Nunca inventada: só entra com fonte oficial (tribunal/CNJ)
+/// registrada em sourceUrl; sem base estruturada, fica "não mapeada".
+model JudicialDistrict {
+  id                 String   @id @default(uuid())
+  courtId            String
+  name               String
+  uf                 String   @db.VarChar(2)
+  entrancia          String?
+  externalCode       String?  // código CNJ/tribunal quando publicado
+  officialUrl        String?
+  sourceUrl          String
+  verificationStatus String   @default("unverified")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  court          Court                  @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  municipalities DistrictMunicipality[]
+  units          JudicialUnit[]
+
+  @@unique([courtId, name, uf])
+  @@index([uf])
+  @@map("judicial_districts")
+}
+
+/// Relação muitos-para-muitos comarca ↔ municípios abrangidos (20.3).
+/// Divisão judiciária ≠ divisão administrativa municipal.
+model DistrictMunicipality {
+  id             String    @id @default(uuid())
+  districtId     String
+  municipalityId String
+  sourceUrl      String
+  verifiedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  district     JudicialDistrict @relation(fields: [districtId], references: [id], onDelete: Cascade)
+  municipality Municipality     @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+
+  @@unique([districtId, municipalityId])
+  @@index([municipalityId])
+  @@map("district_municipalities")
+}
+
+/// Unidade judiciária pública (fórum, vara, juizado). Sem dado de processo
+/// sigiloso nem informação pessoal restrita.
+model JudicialUnit {
+  id                 String   @id @default(uuid())
+  districtId         String
+  kind               String   // forum, vara, juizado, unidade
+  name               String
+  address            String?  // endereço institucional público
+  officialUrl        String?
+  sourceUrl          String
+  verificationStatus String   @default("unverified")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  district JudicialDistrict @relation(fields: [districtId], references: [id], onDelete: Cascade)
+
+  @@index([districtId, kind])
+  @@map("judicial_units")
+}
+
+/// Matriz de cobertura por município (20.5): 9 estados, percentual
+/// COMPROVADO calculado de evidências — cadastro sozinho não é cobertura.
+model CoverageRecord {
+  id                    String    @id @default(uuid())
+  municipalityId        String    @unique
+  status                String    @default("not_mapped") // not_mapped, mapped, source_identified, integration_in_development, integrated, monitoring_operational, source_unavailable, source_nonexistent, awaiting_validation
+  prefeituraIdentified  Boolean   @default(false)
+  camaraIdentified      Boolean   @default(false)
+  transparencyIdentified Boolean  @default(false)
+  diarioIdentified      Boolean   @default(false)
+  procurementsIdentified Boolean  @default(false)
+  contractsIdentified   Boolean   @default(false)
+  apisIdentified        Boolean   @default(false)
+  courtIdentified       Boolean   @default(false)
+  districtIdentified    Boolean   @default(false)
+  sourcesAvailable      Int       @default(0)
+  sourcesIntegrated     Int       @default(0)
+  sourcesWorking        Int       @default(0)
+  coveragePercent       Float     @default(0)
+  pending               Json      @default("[]")
+  lastCollectionAt      DateTime?
+  lastVerificationAt    DateTime?
+  computedAt            DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  municipality Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("coverage_records")
+}
+
+/// Fila persistente do Discovery Engine territorial (20.4/20.8): claim
+/// atômico, checkpoint por etapa, retry com backoff, retomada.
+model DiscoveryJob {
+  id             String    @id @default(uuid())
+  municipalityId String
+  status         String    @default("pending") // pending, running, completed, failed
+  checkpoint     Json      @default("{}")
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime  @default(now())
+  claimToken     String?
+  claimedAt      DateTime?
+  lastError      String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  municipality Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([municipalityId, status])
+  @@map("discovery_jobs")
+}
+
+/// Evento de monitoramento territorial com evidência verificável (20.6).
+model TerritorialEvent {
+  id             String   @id @default(uuid())
+  municipalityId String?
+  institutionId  String?
+  sourceId       String?
+  type           String   // new_publication, new_procurement, new_contract, amendment, expense, revenue, work, law, decree, ordinance, diario, portal_change, api_change, source_unavailable, source_available, new_document, document_changed, territorial_change, discovery, coverage_change
+  title          String
+  evidenceUrl    String?
+  method         String   // collection, discovery, sync, manual, health_check
+  metadata       Json?
+  detectedAt     DateTime @default(now())
+
+  municipality Municipality?         @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  institution  MunicipalInstitution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  source       TerritorialSource?    @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@index([municipalityId, detectedAt])
+  @@index([type, detectedAt])
+  @@map("territorial_events")
 }

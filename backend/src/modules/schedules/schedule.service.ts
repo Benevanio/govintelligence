@@ -4,6 +4,8 @@ import { runApiHealthCheck } from '../catalog/api-health.service';
 import { collectIbgeMunicipality } from '../integrations/ibge.service';
 import { collectSiconfiReport, FiscalReportType } from '../integrations/siconfi.service';
 import { generateReport } from '../analysis/analysis.service';
+import { syncTerritorialBase } from '../territorial/ibge-territorial';
+import { enqueueDiscovery, processDiscoveryQueue } from '../territorial/discovery';
 
 /**
  * Agendamento por fonte com claim anti-duplicação.
@@ -15,8 +17,8 @@ import { generateReport } from '../analysis/analysis.service';
  * em lastError, nunca escondido.
  */
 
-export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge' | 'report';
-export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge', 'report'];
+export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge' | 'report' | 'territorial_sync' | 'discovery';
+export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge', 'report', 'territorial_sync', 'discovery'];
 export const CLAIM_STALE_MS = 30 * 60 * 1000;
 
 export function nextRunAfter(from: Date, intervalMinutes: number): Date {
@@ -58,6 +60,19 @@ export const defaultExecutor: ScheduleExecutor = async (schedule) => {
       generatedBy: 'schedule',
     });
     return `report:${report.id}`;
+  }
+
+  if (kind === 'territorial_sync') {
+    const result = await syncTerritorialBase();
+    return `territorial:${result.municipalitiesFromSource}`;
+  }
+
+  if (kind === 'discovery') {
+    if (schedule.municipalityId) await enqueueDiscovery(schedule.municipalityId as string);
+    const run = await processDiscoveryQueue({
+      concurrency: typeof params.concurrency === 'number' ? params.concurrency : 3,
+    });
+    return `discovery:${run.processed}/${run.failed}`;
   }
 
   if (!schedule.municipalityId) throw new Error(`${kind} exige municipalityId.`);

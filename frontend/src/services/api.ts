@@ -223,3 +223,20 @@ export const getAlertDigest = () => api.get('/analysis/alerts/digest').then((r) 
 export const dispatchDigest = () => api.post('/analysis/alerts/digest/dispatch', {}).then((r) => r.data);
 export const getPublicSettings = () => api.get('/settings/public').then((r) => r.data);
 export const updateSettings = (data: Record<string, unknown>) => api.put('/settings', data).then((r) => r.data);
+
+export const getTerritorialOverview = () =>
+  api.get('/territorial/overview').then((r) => r.data);
+export const getTerritorialRegions = () =>
+  api.get('/territorial/regions').then((r) => r.data);
+export const getTerritorialMunicipalities = (params?: Record<string, string>) =>
+  api.get('/territorial/municipalities', { params }).then((r) => r.data);
+export const getTerritorialMunicipality = (id: string) =>
+  api.get(`/territorial/municipalities/${id}`).then((r) => r.data);
+export const getTerritorialCourts = () =>
+  api.get('/territorial/courts').then((r) => r.data);
+export const getTerritorialDistricts = (params?: Record<string, string>) =>
+  api.get('/territorial/districts', { params }).then((r) => r.data);
+export const syncTerritorialIbge = () =>
+  api.post('/territorial/sync-ibge').then((r) => r.data);
+export const enqueueTerritorialDiscovery = (data: Record<string, unknown>) =>
+  api.post('/territorial/discovery/enqueue', data).then((r) => r.data);

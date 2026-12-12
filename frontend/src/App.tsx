@@ -29,6 +29,7 @@ const Schedules = lazy(() => import('./pages/Intelligence').then((m) => ({ defau
 const AboutPage = lazy(() => import('./pages/Support').then((m) => ({ default: m.AboutPage })));
 const AdminSettings = lazy(() => import('./pages/Support').then((m) => ({ default: m.AdminSettings })));
 const SupportPage = lazy(() => import('./pages/Support').then((m) => ({ default: m.SupportPage })));
+const Territorial = lazy(() => import('./pages/Territorial').then((m) => ({ default: m.Territorial })));
 
 export default function App() {
   return (
@@ -38,6 +39,7 @@ export default function App() {
       <Route path="/" element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="municipalities" element={<Municipalities />} />
+        <Route path="territorial" element={<Territorial />} />
         <Route path="municipalities/:id" element={<MunicipalityDetail />} />
         <Route path="collections" element={<RequireAuth roles={['admin', 'analyst']}><Collections /></RequireAuth>} />
         <Route path="procurements" element={<Procurements />} />

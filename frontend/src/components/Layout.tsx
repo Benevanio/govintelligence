@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Building2, Database, FileText, FileCheck,
   Users, CreditCard, BarChart3, AlertTriangle, GitCompare,
   Upload, FileBarChart, ScrollText, Menu, X, Moon, Sun, Search, LogIn, LogOut,
-  Activity, Landmark, FileSearch, Network, BrainCircuit, CalendarClock, Heart, Info, Settings,
+  Activity, Landmark, FileSearch, Network, BrainCircuit, CalendarClock, Heart, Info, Settings, Map,
 } from 'lucide-react';
 import { cn } from '../utils';
 import { ROLE_LABEL, useAuth, type Role } from '../auth/AuthContext';
@@ -12,6 +12,7 @@ import { ROLE_LABEL, useAuth, type Role } from '../auth/AuthContext';
 const navItems: { to: string; icon: typeof LayoutDashboard; label: string; end?: boolean; roles?: Role[] }[] = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard', end: true },
   { to: '/municipalities', icon: Building2, label: 'Municípios' },
+  { to: '/territorial', icon: Map, label: 'Painel nacional' },
   { to: '/collections', icon: Database, label: 'Coletas', roles: ['admin', 'analyst'] },
   { to: '/procurements', icon: FileText, label: 'Licitações' },
   { to: '/contracts', icon: FileCheck, label: 'Contratos' },

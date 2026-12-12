@@ -46,6 +46,7 @@ export function requiredAccess(method: string, rawPath: string): Access {
     '/api/analysis/alerts/digest',
     '/api/analysis/ai',
     '/api/settings/public',
+    '/api/territorial', // painel nacional: leitura pública (Seção 20)
   ];
   if (read && publicReadPrefixes.some((p) => path === p || path.startsWith(`${p}/`))) {
     return 'public';
