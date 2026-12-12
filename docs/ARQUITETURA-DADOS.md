@@ -297,3 +297,33 @@ Validações ao vivo e decisões (evidência, não presunção):
   digest e webhook HMAC opcional com retry; e-mail/Telegram declarados
   não configurados.
 - **RBAC**: `/api/analysis/*` é analyst+ integralmente.
+
+## Fase 5 — Experiência + Seção 19 (acesso público e financiamento)
+
+- **Central de inteligência**: `GET /api/dashboard/overview` agrega municípios,
+  contratos/licitações/pagamentos, APIs up/down, incidentes, alertas
+  priorizados, documentos, ChangeEvents e achados, com filtros
+  UF/município/período/fonte/relevância. Sem coleta, `hasData=false` e a tela
+  mostra estado vazio honesto (com ação de coletar para analyst+).
+- **Mapa**: SVG próprio, sem biblioteca/tile externo. Só plota coordenada real
+  (`Municipality.latitude/longitude/coordinateSource`, migration
+  `20261212_fase5_experiencia`); sem coordenada, lista por UF com declaração —
+  coordenada nunca é estimada. Clique abre o dashboard do município.
+- **Telas**: busca global, catálogo/monitoramento, fiscal+folha
+  (`GET /api/integrations/payroll`, CPF mascarado), agendamentos (admin),
+  OSINT/documentos/comparação, correlação, IA/relatórios/digest e dashboard
+  por município com fonte/data em cada número.
+- **Acesso público (Seção 19)**: consulta sem login — dashboard, catálogo,
+  alertas, busca, documentos, consultas OSINT (leitura), correlação, fiscal,
+  folha agregada, relatórios, digest, análises (leitura) e settings públicos.
+  Escrita/operação continua analyst+/admin; exports seguem exigindo login.
+- **Financiamento comunitário**: `SiteSettings` (singleton) com chave Pix,
+  payload copia-e-cola (gerado em BR Code com CRC16 quando não salvo), imagem
+  de QR opcional configurável, link Apoia.se/Sponsors, meta mensal e
+  arrecadado **somente** se registrado pelo admin (sem integração = "não
+  informado", nunca simulado). `GET /api/settings/public` expõe só campos
+  públicos; `PUT /api/settings` é admin. Sem dado bancário/credencial
+  armazenado; contribuição não altera permissão nem resultado. UX discreta:
+  botão no cabeçalho, rodapé, `/apoie`, convite após pesquisa e `/sobre`.
+  QR em imagem só se o admin configurar a URL — sem lib de QR no projeto,
+  o padrão é copia-e-cola com botão copiar (nunca QR falso).

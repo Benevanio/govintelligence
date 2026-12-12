@@ -34,19 +34,26 @@ export function requiredAccess(method: string, rawPath: string): Access {
     '/api/catalog',
     '/api/integrations/fiscal',
     '/api/integrations/change-events',
+    '/api/integrations/payroll',
+    '/api/dashboard',
     '/api/search',
     '/api/intelligence/documents',
     '/api/intelligence/entities',
+    '/api/intelligence/osint/queries',
+    '/api/catalog/alerts/list',
+    '/api/analysis/reports',
+    '/api/analysis/alerts/digest',
+    '/api/analysis/ai',
+    '/api/settings/public',
   ];
   if (read && publicReadPrefixes.some((p) => path === p || path.startsWith(`${p}/`))) {
-    // Alertas do catálogo são operacionais, não leitura pública.
-    if (path.startsWith('/api/catalog/alerts')) return ANALYST;
     return 'public';
   }
 
   if (path.startsWith('/api/intelligence/osint/queries') && m === 'DELETE') return ADMIN;
   if (path.startsWith('/api/intelligence')) return ANALYST; // OSINT, fetch, sanções, correlação
-  if (path.startsWith('/api/analysis')) return ANALYST; // IA, anomalias, relatórios, digest
+  if (path.startsWith('/api/settings')) return ADMIN; // PUT settings
+  if (path.startsWith('/api/analysis')) return ANALYST; // escrita IA/anomalias/relatórios/dispatch
   if (path.startsWith('/api/schedules')) return ADMIN;
   if (path.startsWith('/api/integrations')) return ANALYST; // disparo SICONFI/IBGE
   if (path.startsWith('/api/logs')) return ADMIN;

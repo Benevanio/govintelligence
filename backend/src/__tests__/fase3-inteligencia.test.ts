@@ -197,6 +197,6 @@ describe('busca textual', () => {
     expect(requiredAccess('POST', '/api/intelligence/documents/x/fetch')).toEqual(['admin', 'analyst']);
     expect(requiredAccess('POST', '/api/intelligence/correlations/recalculate')).toEqual(['admin', 'analyst']);
     expect(requiredAccess('DELETE', '/api/intelligence/osint/queries/x')).toEqual(['admin']);
-    expect(requiredAccess('GET', '/api/intelligence/osint/queries')).toEqual(['admin', 'analyst']);
+    expect(requiredAccess('GET', '/api/intelligence/osint/queries')).toBe('public'); // Seção 19
   });
 });

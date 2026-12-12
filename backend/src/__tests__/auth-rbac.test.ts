@@ -80,7 +80,7 @@ describe('RBAC policy', () => {
     expect(requiredAccess('POST', '/api/imports')).toEqual(['admin', 'analyst']);
     expect(requiredAccess('DELETE', '/api/municipalities/1')).toEqual(['admin']);
     expect(requiredAccess('GET', '/api/logs')).toEqual(['admin']);
-    expect(requiredAccess('GET', '/api/catalog/alerts/list')).toEqual(['admin', 'analyst']);
+    expect(requiredAccess('GET', '/api/catalog/alerts/list')).toBe('public'); // Seção 19: alertas públicos
     expect(requiredAccess('PATCH', '/api/catalog/alerts/1/acknowledge')).toEqual(['admin', 'analyst']);
     expect(canAccess('viewer', ['admin', 'analyst'])).toBe(false);
     expect(canAccess('analyst', ['admin', 'analyst'])).toBe(true);

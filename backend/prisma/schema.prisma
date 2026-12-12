@@ -19,6 +19,9 @@ model Municipality {
   population           Int?     // população estimada (IBGE), p/ gasto per capita
   populationYear       Int?
   populationSource     String?  // ex.: IBGE agregados 6579/9324
+  latitude             Float?   // coordenada real informada/coletada; nunca estimada
+  longitude            Float?
+  coordinateSource     String?  // proveniência da coordenada (ex.: cadastro manual, IBGE)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -843,4 +846,27 @@ model Report {
   @@index([kind, periodEnd])
   @@index([municipalityId, createdAt])
   @@map("reports")
+}
+
+/// Configurações do site e financiamento comunitário (Seção 19).
+/// Singleton (id="site"). Nenhum dado bancário/credencial: só chave Pix
+/// pública e link configurados pelo admin. raisedAmount só com valor real
+/// registrado pelo admin — nunca simulado.
+model SiteSettings {
+  id               String   @id @default("site")
+  showSupport      Boolean  @default(true)
+  pixKey           String?
+  pixPayload       String?
+  pixQrImageUrl    String?
+  supportUrl       String?
+  monthlyGoal      Decimal? @db.Decimal(12, 2)
+  raisedAmount     Decimal? @db.Decimal(12, 2)
+  description      String?
+  infrastructure   String?
+  costsDescription String?
+  repositoryUrl    String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("site_settings")
 }

@@ -572,3 +572,20 @@ Boas primeiras contribuições: novos adapters de portais, melhorias nos indicad
 ## Licença
 
 MIT, conforme indicado no README original do projeto. **Atenção:** ainda não há um arquivo `LICENSE` no repositório — vale a pena adicioná-lo para formalizar a licença.
+
+## Experiência, acesso público e apoio (Fase 5 + Seção 19)
+
+- **Consulta livre, sem login**: dashboard central, busca global, APIs
+  monitoradas, fiscal/folha agregada, OSINT/documentos, correlação,
+  relatórios, alertas e dashboard por município. Login é área de
+  operação/admin (coleta, importação, agendamento, configurações).
+  Exports continuam exigindo login.
+- **Apoie o projeto** (`/apoie`) e **Sobre** (`/sobre`): financiamento
+  comunitário voluntário e discreto, sem pop-up e sem paywall. O admin
+  configura em **Configurações** (menu admin): chave Pix, payload
+  copia-e-cola, imagem de QR opcional, link Apoia.se/GitHub Sponsors,
+  meta mensal, descrição, infraestrutura e custos. Sem configuração, a
+  seção declara isso; arrecadado só aparece se o admin registrar valor
+  real. Contribuição não compra acesso privilegiado.
+- Novas rotas: `GET /api/dashboard/overview`, `GET /api/integrations/payroll`,
+  `GET /api/settings/public`, `PUT /api/settings` (admin).

@@ -243,6 +243,7 @@ export function Imports() {
               <option value="procurement">Licitações</option>
               <option value="contract">Contratos</option>
               <option value="payment">Pagamentos</option>
+              <option value="payroll">Folha de pagamento</option>
             </select>
           </div>
         </div>

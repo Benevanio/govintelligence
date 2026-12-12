@@ -12,6 +12,9 @@ const createSchema = z.object({
   transparencyPortalUrl: z.string().url().optional(),
   apiUrl: z.string().url().optional(),
   enabled: z.boolean().optional().default(true),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  coordinateSource: z.string().max(160).optional(),
 });
 
 const updateSchema = createSchema.partial();
@@ -91,6 +94,9 @@ export async function municipalitiesRoutes(app: FastifyInstance) {
       transparencyPortalUrl: parsed.transparencyPortalUrl,
       apiUrl: parsed.apiUrl,
       enabled: parsed.enabled,
+      latitude: parsed.latitude,
+      longitude: parsed.longitude,
+      coordinateSource: parsed.coordinateSource,
     };
 
     const municipality = await prisma.municipality.create({
@@ -139,6 +145,11 @@ export async function municipalitiesRoutes(app: FastifyInstance) {
       }),
       ...(parsed.enabled !== undefined && {
         enabled: parsed.enabled,
+      }),
+      ...(parsed.latitude !== undefined && { latitude: parsed.latitude }),
+      ...(parsed.longitude !== undefined && { longitude: parsed.longitude }),
+      ...(parsed.coordinateSource !== undefined && {
+        coordinateSource: parsed.coordinateSource,
       }),
     };
 

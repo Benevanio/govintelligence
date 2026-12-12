@@ -164,3 +164,61 @@ export const exportSuppliersXLSX = (params: Record<string, string>) =>
 
 export const getLogs = (params?: Record<string, string>) =>
   api.get('/logs', { params }).then((r) => r.data);
+
+// ---- Fase 5 / Seção 19 ----
+export const getDashboardOverview = (params?: Record<string, string>) =>
+  api.get('/dashboard/overview', { params }).then((r) => r.data);
+export const globalSearch = (q: string, type?: string) =>
+  api.get('/search', { params: { q, ...(type && { type }) } }).then((r) => r.data);
+export const getCatalog = (params?: Record<string, string>) =>
+  api.get('/catalog', { params }).then((r) => r.data);
+export const getCatalogSummary = () => api.get('/catalog/status/summary').then((r) => r.data);
+export const getCatalogEntry = (id: string) => api.get(`/catalog/${id}`).then((r) => r.data);
+export const runHealthCheck = (id: string) => api.post(`/catalog/${id}/health-check`).then((r) => r.data);
+export const getCatalogAlerts = () => api.get('/catalog/alerts/list').then((r) => r.data);
+export const acknowledgeAlert = (id: string) => api.patch(`/catalog/alerts/${id}/acknowledge`).then((r) => r.data);
+export const getFiscal = (params?: Record<string, string>) =>
+  api.get('/integrations/fiscal', { params }).then((r) => r.data);
+export const getFiscalReport = (id: string) => api.get(`/integrations/fiscal/${id}`).then((r) => r.data);
+export const collectSiconfi = (data: Record<string, unknown>) =>
+  api.post('/integrations/siconfi/collect', data).then((r) => r.data);
+export const collectIbge = (municipalityId: string) =>
+  api.post('/integrations/ibge/collect', { municipalityId }).then((r) => r.data);
+export const getPayroll = (params?: Record<string, string>) =>
+  api.get('/integrations/payroll', { params }).then((r) => r.data);
+export const getChangeEvents = (params?: Record<string, string>) =>
+  api.get('/integrations/change-events', { params }).then((r) => r.data);
+export const getSchedules = () => api.get('/schedules').then((r) => r.data);
+export const createSchedule = (data: Record<string, unknown>) => api.post('/schedules', data).then((r) => r.data);
+export const updateSchedule = (id: string, data: Record<string, unknown>) =>
+  api.patch(`/schedules/${id}`, data).then((r) => r.data);
+export const deleteSchedule = (id: string) => api.delete(`/schedules/${id}`).then((r) => r.data);
+export const runDueSchedules = () => api.post('/schedules/run-due').then((r) => r.data);
+export const getOsintQueries = () => api.get('/intelligence/osint/queries').then((r) => r.data);
+export const createOsintQuery = (data: Record<string, unknown>) =>
+  api.post('/intelligence/osint/queries', data).then((r) => r.data);
+export const updateOsintQuery = (id: string, data: Record<string, unknown>) =>
+  api.patch(`/intelligence/osint/queries/${id}`, data).then((r) => r.data);
+export const deleteOsintQuery = (id: string) => api.delete(`/intelligence/osint/queries/${id}`).then((r) => r.data);
+export const runOsintQuery = (id: string, data: Record<string, unknown>) =>
+  api.post(`/intelligence/osint/queries/${id}/run`, data).then((r) => r.data);
+export const importOsintResults = (data: Record<string, unknown>) =>
+  api.post('/intelligence/osint/import-results', data).then((r) => r.data);
+export const getDocuments = (params?: Record<string, string>) =>
+  api.get('/intelligence/documents', { params }).then((r) => r.data);
+export const fetchDocument = (id: string) => api.post(`/intelligence/documents/${id}/fetch`).then((r) => r.data);
+export const compareDocument = (id: string) => api.get(`/intelligence/documents/${id}/compare`).then((r) => r.data);
+export const recalculateCorrelations = () => api.post('/intelligence/correlations/recalculate').then((r) => r.data);
+export const getEntityGraph = (type: string, id: string) =>
+  api.get(`/intelligence/entities/${type}/${id}/graph`).then((r) => r.data);
+export const runAi = (data: Record<string, unknown>) => api.post('/analysis/ai', data).then((r) => r.data);
+export const getAiAnalyses = () => api.get('/analysis/ai').then((r) => r.data);
+export const runAnomalies = (municipalityId?: string) =>
+  api.post('/analysis/anomalies/run', municipalityId ? { municipalityId } : {}).then((r) => r.data);
+export const getReports = () => api.get('/analysis/reports').then((r) => r.data);
+export const getReport = (id: string) => api.get(`/analysis/reports/${id}`).then((r) => r.data);
+export const generateReport = (data: Record<string, unknown>) => api.post('/analysis/reports', data).then((r) => r.data);
+export const getAlertDigest = () => api.get('/analysis/alerts/digest').then((r) => r.data);
+export const dispatchDigest = () => api.post('/analysis/alerts/digest/dispatch', {}).then((r) => r.data);
+export const getPublicSettings = () => api.get('/settings/public').then((r) => r.data);
+export const updateSettings = (data: Record<string, unknown>) => api.put('/settings', data).then((r) => r.data);

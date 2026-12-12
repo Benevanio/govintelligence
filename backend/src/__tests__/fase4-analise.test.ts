@@ -235,7 +235,7 @@ describe('relatórios e alertas inteligentes', () => {
 
   it('RBAC: análise é analyst+', () => {
     expect(requiredAccess('POST', '/api/analysis/ai')).toEqual(['admin', 'analyst']);
-    expect(requiredAccess('GET', '/api/analysis/reports')).toEqual(['admin', 'analyst']);
-    expect(requiredAccess('GET', '/api/analysis/alerts/digest')).toEqual(['admin', 'analyst']);
+    expect(requiredAccess('GET', '/api/analysis/reports')).toBe('public'); // Seção 19: relatórios públicos
+    expect(requiredAccess('GET', '/api/analysis/alerts/digest')).toBe('public'); // Seção 19
   });
 });

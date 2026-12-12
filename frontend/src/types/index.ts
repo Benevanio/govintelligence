@@ -7,6 +7,12 @@ export interface Municipality {
   transparencyPortalUrl?: string;
   apiUrl?: string;
   enabled: boolean;
+  population?: number | null;
+  populationYear?: number | null;
+  populationSource?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  coordinateSource?: string | null;
   createdAt: string;
   updatedAt: string;
   _count?: { procurements: number; contracts: number; findings: number };

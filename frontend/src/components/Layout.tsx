@@ -4,6 +4,7 @@ import {
   LayoutDashboard, Building2, Database, FileText, FileCheck,
   Users, CreditCard, BarChart3, AlertTriangle, GitCompare,
   Upload, FileBarChart, ScrollText, Menu, X, Moon, Sun, Search, LogIn, LogOut,
+  Activity, Landmark, FileSearch, Network, BrainCircuit, CalendarClock, Heart, Info, Settings,
 } from 'lucide-react';
 import { cn } from '../utils';
 import { ROLE_LABEL, useAuth, type Role } from '../auth/AuthContext';
@@ -20,7 +21,17 @@ const navItems: { to: string; icon: typeof LayoutDashboard; label: string; end?:
   { to: '/findings', icon: AlertTriangle, label: 'Achados' },
   { to: '/comparison', icon: GitCompare, label: 'Comparação' },
   { to: '/imports', icon: Upload, label: 'Importações', roles: ['admin', 'analyst'] },
-  { to: '/reports', icon: FileBarChart, label: 'Relatórios', roles: ['admin', 'analyst', 'viewer'] },
+  { to: '/reports', icon: FileBarChart, label: 'Relatórios' },
+  { to: '/search', icon: Search, label: 'Busca global' },
+  { to: '/catalog', icon: Activity, label: 'APIs monitoradas' },
+  { to: '/fiscal', icon: Landmark, label: 'Fiscal e folha' },
+  { to: '/osint', icon: FileSearch, label: 'OSINT / documentos' },
+  { to: '/correlation', icon: Network, label: 'Correlação' },
+  { to: '/analysis', icon: BrainCircuit, label: 'Análise e alertas' },
+  { to: '/schedules', icon: CalendarClock, label: 'Agendamentos', roles: ['admin'] },
+  { to: '/apoie', icon: Heart, label: 'Apoie o projeto' },
+  { to: '/sobre', icon: Info, label: 'Sobre' },
+  { to: '/admin/settings', icon: Settings, label: 'Configurações', roles: ['admin'] },
   { to: '/logs', icon: ScrollText, label: 'Logs', roles: ['admin'] },
 ];
 
@@ -117,16 +128,19 @@ export function Layout() {
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && search.trim()) {
-                    window.location.href = `/procurements?search=${encodeURIComponent(search.trim())}`;
+                    navigate(`/search?q=${encodeURIComponent(search.trim())}`);
                   }
                 }}
-                placeholder="Buscar fornecedor, processo, contrato..."
+                placeholder="Busca global: contrato, fornecedor, documento..." aria-label="Busca global"
                 className="w-full pl-9 pr-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
           </div>
 
           <div className="ml-auto flex items-center gap-2">
+            <Link to="/apoie" className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border border-brand-800 text-brand-800 dark:text-brand-300 dark:border-brand-300 hover:bg-brand-50 dark:hover:bg-gray-800">
+              <Heart size={15} /> Apoie o projeto
+            </Link>
             {user ? (
               <>
                 <div className="hidden sm:block text-right leading-tight">
@@ -146,7 +160,7 @@ export function Layout() {
                 to="/login"
                 className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg bg-brand-800 text-white hover:bg-brand-700"
               >
-                <LogIn size={15} /> Entrar
+                <LogIn size={15} /> Área de operação
               </Link>
             )}
             <button
@@ -162,6 +176,12 @@ export function Layout() {
         <main className="flex-1 overflow-auto p-4 md:p-6">
           <Outlet />
         </main>
+        <footer className="border-t border-gray-200 dark:border-gray-800 px-4 py-3 text-xs text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-4 gap-y-1">
+          <span>GovIntelligence — dados públicos, acesso livre, sem paywall.</span>
+          <Link to="/apoie" className="hover:underline">Ajude a manter este projeto</Link>
+          <Link to="/sobre" className="hover:underline">Sobre</Link>
+          <Link to="/catalog" className="hover:underline">Fontes monitoradas</Link>
+        </footer>
       </div>
     </div>
   );

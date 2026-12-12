@@ -179,3 +179,21 @@ export function ProgressBar({ value, label, color = 'blue' }: { value: number; l
     </div>
   );
 }
+
+export function ErrorState({ message, onRetry }: { message?: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="card p-6 text-center space-y-3">
+      <p className="text-sm text-red-700 dark:text-red-400">{message || 'Erro ao carregar dados.'}</p>
+      {onRetry && <button onClick={onRetry} className="btn-secondary">Tentar novamente</button>}
+    </div>
+  );
+}
+
+export function SourceLink({ url, label = 'Fonte' }: { url?: string | null; label?: string }) {
+  if (!url) return <span className="text-xs text-gray-400">fonte não informada</span>;
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-700 dark:text-blue-400 hover:underline">
+      {label} ↗
+    </a>
+  );
+}

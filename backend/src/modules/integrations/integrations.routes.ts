@@ -50,6 +50,67 @@ export async function integrationsRoutes(app: FastifyInstance) {
     return reply.send({ items });
   });
 
+  /**
+   * Folha agregada (Fase 5): totais por competência e entradas com CPF
+   * sempre mascarado como publicado. Leitura pública de dado público;
+   * importação continua analyst+ em /api/imports.
+   */
+  app.get('/payroll', async (req, reply) => {
+    const { municipalityId, year, month } = req.query as Record<string, string>;
+    const where = {
+      ...(municipalityId && { municipalityId }),
+      ...(year && { year: Number.parseInt(year, 10) }),
+      ...(month && { month: Number.parseInt(month, 10) }),
+    };
+    const [aggregate, byCompetence, items] = await Promise.all([
+      prisma.payrollEntry.aggregate({
+        where,
+        _count: true,
+        _sum: { grossAmount: true, deductionsAmount: true, netAmount: true },
+      }),
+      prisma.payrollEntry.groupBy({
+        by: ['year', 'month'],
+        where,
+        _count: true,
+        _sum: { grossAmount: true, netAmount: true },
+        orderBy: [{ year: 'desc' }, { month: 'desc' }],
+        take: 24,
+      }),
+      prisma.payrollEntry.findMany({
+        where,
+        select: {
+          id: true, year: true, month: true, role: true, organ: true,
+          employmentType: true, grossAmount: true, deductionsAmount: true,
+          netAmount: true, sourceUrl: true, collectedAt: true,
+          publicServant: {
+            select: { id: true, name: true, documentMasked: true, registration: true },
+          },
+          municipality: { select: { id: true, city: true, state: true } },
+        },
+        orderBy: [{ year: 'desc' }, { month: 'desc' }, { grossAmount: 'desc' }],
+        take: 200,
+      }),
+    ]);
+    return reply.send({
+      summary: {
+        entries: aggregate._count,
+        gross: aggregate._sum.grossAmount ? Number(aggregate._sum.grossAmount) : null,
+        deductions: aggregate._sum.deductionsAmount
+          ? Number(aggregate._sum.deductionsAmount)
+          : null,
+        net: aggregate._sum.netAmount ? Number(aggregate._sum.netAmount) : null,
+      },
+      byCompetence: byCompetence.map((c) => ({
+        year: c.year,
+        month: c.month,
+        entries: c._count,
+        gross: c._sum.grossAmount ? Number(c._sum.grossAmount) : null,
+        net: c._sum.netAmount ? Number(c._sum.netAmount) : null,
+      })),
+      items,
+    });
+  });
+
   app.post('/siconfi/collect', async (req, reply) => {
     const body = z
       .object({
