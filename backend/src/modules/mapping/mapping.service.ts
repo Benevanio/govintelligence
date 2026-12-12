@@ -8,6 +8,8 @@ import { collectIbgeMunicipality } from '../integrations/ibge.service';
 import { runApiHealthCheck } from '../catalog/api-health.service';
 import { recalculateCorrelations } from '../intelligence/intelligence.service';
 import { collectionQueue } from '../collections/collection.queue';
+import { scrapeMunicipalitySources } from '../scraping/transparency-scraper';
+import { ensureCatalogSeeded } from '../catalog/catalog.seed-data';
 
 /**
  * "Mapeamento completo" do município: um botão, progresso passo a passo.
@@ -70,7 +72,8 @@ function cooldownFor(
 
 export const MAPPING_STEPS = [
   { key: 'discovery', label: 'Procurar fontes oficiais (prefeitura, câmara, transparência…)' },
-  { key: 'collection', label: 'Coletar licitações e contratos (portal + PNCP)' },
+  { key: 'collection', label: 'Coletar licitações e contratos (PNCP)' },
+  { key: 'transparency_portal', label: 'Buscar no Portal da Transparência e fontes públicas (scraper)' },
   { key: 'siconfi', label: 'Buscar dados fiscais (SICONFI/Tesouro)' },
   { key: 'ibge_population', label: 'Atualizar população (IBGE)' },
   { key: 'health_checks', label: 'Verificar se as fontes estão no ar' },
@@ -98,6 +101,7 @@ export interface MunicipalityLite {
 export interface MappingDeps {
   discovery(m: MunicipalityLite): Promise<StepOutcome>;
   collection(m: MunicipalityLite): Promise<StepOutcome>;
+  transparencyPortal(m: MunicipalityLite): Promise<StepOutcome>;
   siconfi(m: MunicipalityLite): Promise<StepOutcome>;
   ibgePopulation(m: MunicipalityLite): Promise<StepOutcome>;
   healthChecks(m: MunicipalityLite): Promise<StepOutcome>;
@@ -164,6 +168,19 @@ async function collectionStep(m: MunicipalityLite): Promise<StepOutcome> {
   }
 }
 
+async function transparencyPortalStep(m: MunicipalityLite): Promise<StepOutcome> {
+  const r = await scrapeMunicipalitySources(m.id);
+  const anyCollected = r.outcomes.some((o) => o.status === 'collected' || o.status === 'indexed');
+  return {
+    status: anyCollected ? 'done' : 'unavailable',
+    detail: r.detail,
+    result: {
+      totalRecords: r.totalRecords,
+      sources: r.outcomes.map((o) => ({ label: o.label, url: o.url, status: o.status, records: o.records })),
+    },
+  };
+}
+
 async function siconfiStep(m: MunicipalityLite): Promise<StepOutcome> {
   if (!m.ibgeCode) {
     return { status: 'unavailable', detail: 'Município sem código IBGE: SICONFI não pode ser consultado.' };
@@ -216,8 +233,10 @@ async function ibgePopulationStep(m: MunicipalityLite): Promise<StepOutcome> {
 }
 
 async function healthChecksStep(): Promise<StepOutcome> {
+  // Auto-cura: catálogo vazio (seed manual nunca rodou) semeia na hora.
+  await ensureCatalogSeeded().catch(() => undefined);
   const entries = await prisma.apiCatalogEntry.findMany({
-    where: { slug: { in: ['pncp-consulta', 'siconfi', 'ibge-localidades'] } },
+    where: { slug: { in: ['pncp-consulta', 'siconfi', 'ibge-localidades', 'ibge-agregados'] } },
     select: { id: true, slug: true, name: true },
   });
   if (entries.length === 0) {
@@ -241,6 +260,7 @@ async function healthChecksStep(): Promise<StepOutcome> {
 export const defaultMappingDeps: MappingDeps = {
   discovery: discoveryStep,
   collection: collectionStep,
+  transparencyPortal: transparencyPortalStep,
   siconfi: siconfiStep,
   ibgePopulation: ibgePopulationStep,
   healthChecks: healthChecksStep,
@@ -265,6 +285,7 @@ export const defaultMappingDeps: MappingDeps = {
 const STEP_RUNNERS: Record<MappingStepKey, (deps: MappingDeps, m: MunicipalityLite) => Promise<StepOutcome>> = {
   discovery: (d, m) => d.discovery(m),
   collection: (d, m) => d.collection(m),
+  transparency_portal: (d, m) => d.transparencyPortal(m),
   siconfi: (d, m) => d.siconfi(m),
   ibge_population: (d, m) => d.ibgePopulation(m),
   health_checks: (d, m) => d.healthChecks(m),

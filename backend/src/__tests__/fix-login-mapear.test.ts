@@ -82,6 +82,7 @@ const SECRET = 'test-secret-with-at-least-32-characters!!';
 const okDeps = (): MappingDeps => ({
   discovery: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   collection: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
+  transparencyPortal: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   siconfi: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   ibgePopulation: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   healthChecks: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
@@ -168,7 +169,7 @@ describe('mapeamento sem login — HTTP', () => {
       headers: { 'user-agent': 'VisitanteTeste/1.0' },
     });
     expect(res.statusCode).toBe(201);
-    expect(res.json().steps).toHaveLength(7);
+    expect(res.json().steps).toHaveLength(8);
 
     const audit = audits.find((a) => a.action === 'mapping.public_start');
     expect(audit).toBeDefined();

@@ -13,6 +13,17 @@ import { formatCurrency, formatDate, formatDateTime } from '../utils';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
 
+const SOURCE_STATUS_LABELS: Record<string, string> = {
+  pending_validation: 'identificada, aguardando validação',
+  identified: 'identificada',
+  integration_pending: 'identificada, integração pendente',
+  integrated: 'coletada pelo mapeamento',
+  monitoring_operational: 'monitorada',
+  unavailable: 'indisponível ou bloqueada (ver detalhe no mapeamento)',
+  nonexistent: 'fonte inexistente',
+  unverified: 'status não verificado',
+};
+
 /** Dashboard por município (pedido original): cada número com fonte/data. */
 export function MunicipalityDetail() {
   const { id = '' } = useParams();
@@ -102,6 +113,14 @@ export function MunicipalityDetail() {
       )}
       <section className="card p-5" aria-label="Fontes oficiais e pendências">
         <h2 className="font-semibold mb-2">Fontes oficiais</h2>
+        <p className="text-sm text-gray-500 mb-2">
+          Fontes nacionais coletadas no mapeamento: <strong>PNCP</strong> (licitações e
+          contratos), <strong>SICONFI/Tesouro</strong> (dados fiscais),{' '}
+          <strong>IBGE</strong> (municípios e população) e o{' '}
+          <strong>Portal da Transparência</strong> do município (scraper público,
+          respeitando o robots.txt).{' '}
+          <Link to="/catalog" className="text-blue-600 hover:underline">Ver catálogo e monitoramento das fontes</Link>
+        </p>
         {sourcesFound === 0 ? (
           <p className="text-sm text-gray-500">
             Nenhuma fonte oficial identificada ainda — fonte não identificada.
@@ -117,7 +136,11 @@ export function MunicipalityDetail() {
                   <a href={source.url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline break-all">
                     {source.url}
                   </a>{' '}
-                  <span className="text-xs text-gray-400">({source.status})</span>
+                  <span className="text-xs text-gray-400">
+                    — {SOURCE_STATUS_LABELS[source.status] ?? source.status}
+                    {source.lastCollectedAt ? ` · coletada em ${formatDateTime(source.lastCollectedAt)}` : ''}
+                    {source.lastError ? ` · ${source.lastError}` : ''}
+                  </span>
                 </li>
               ))
             )}

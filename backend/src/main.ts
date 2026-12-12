@@ -7,6 +7,8 @@ import { CollectionWorker } from './modules/collections/collection.worker';
 import { ScheduleWorker } from './modules/schedules/schedule.service';
 import { bootTerritorialAutoSync } from './modules/territorial/auto-sync';
 import { resumePendingMappings } from './modules/mapping/mapping.service';
+import { ensureCatalogSeeded } from './modules/catalog/catalog.seed-data';
+import { seedOsintQueries } from './modules/intelligence/osint.seed-data';
 
 let app: FastifyInstance | null = null;
 let worker: CollectionWorker | null = null;
@@ -37,6 +39,13 @@ async function bootstrap() {
   // Municípios do IBGE entram sozinhos: base vazia sincroniza em segundo
   // plano na primeira subida e fica agendada; selecionar uma UF também
   // carrega aquela UF na hora (ver territorial/auto-sync.ts).
+  // Catálogo de fontes (PNCP, SICONFI, IBGE...) e consultas OSINT entram
+  // sozinhos, idempotentes — sem depender de RUN_SEED manual.
+  void ensureCatalogSeeded()
+    .then((r) => app?.log.info(r, 'Catálogo de APIs garantido no boot'))
+    .catch((err) => app?.log.warn({ err }, 'Falha ao semear catálogo no boot'));
+  void seedOsintQueries().catch((err) =>
+    app?.log.warn({ err }, 'Falha ao semear consultas OSINT no boot'));
   bootTerritorialAutoSync(app.log);
   // Mapeamentos interrompidos por restart voltam à fila sozinhos.
   void resumePendingMappings().catch((err) => app?.log.warn({ err }, 'Falha ao retomar mapeamentos pendentes'));

@@ -107,6 +107,33 @@ export const CATALOG_SEED: CatalogSeedEntry[] = [
   },
   {
     institution: {
+      slug: 'ibge',
+      name: 'Instituto Brasileiro de Geografia e Estatística',
+      acronym: 'IBGE',
+      sphere: 'federal',
+      officialUrl: 'https://www.ibge.gov.br',
+    },
+    entry: {
+      slug: 'ibge-agregados',
+      name: 'IBGE — API de Agregados (população)',
+      description: 'Estimativa populacional municipal (agregado 6579, variável 9324) para gasto per capita.',
+      officialUrl: 'https://servicodados.ibge.gov.br/api/v3/agregados',
+      documentationUrl: 'https://servicodados.ibge.gov.br/api/docs/agregados',
+      healthCheckUrl:
+        'https://servicodados.ibge.gov.br/api/v3/agregados/6579/periodos/-1/variaveis/9324?localidades=N6[2805604]',
+      authType: 'none',
+      methods: ['GET'],
+      format: 'json',
+      version: 'v3',
+      classification: 'populacao',
+      status: 'operational',
+      validatedAt: VALIDATED_AT,
+      validationEvidence:
+        'Agregados 6579/variável 9324 validado em 2026-12-12: Porto da Folha 27.345 hab. (2026).',
+    },
+  },
+  {
+    institution: {
       slug: 'pncp',
       name: 'Portal Nacional de Contratações Públicas',
       acronym: 'PNCP',
@@ -312,4 +339,35 @@ export async function seedApiCatalog(): Promise<void> {
     });
   }
   console.log(`✅ Catálogo de APIs semeado: ${CATALOG_SEED.length} entradas`);
+}
+
+/**
+ * Seed automático e idempotente no boot — o catálogo NÃO depende mais de
+ * RUN_SEED manual (era por isso que PNCP/SICONFI/IBGE não apareciam:
+ * seed desligado por padrão = catálogo vazio). Também garante health
+ * check agendado (60 min) para cada fonte operacional.
+ */
+export async function ensureCatalogSeeded(): Promise<{ entries: number; schedules: number }> {
+  await seedApiCatalog();
+  const operational = await prisma.apiCatalogEntry.findMany({
+    where: { status: 'operational', healthCheckUrl: { not: null } },
+    select: { id: true },
+  });
+  let schedules = 0;
+  for (const entry of operational) {
+    const existing = await prisma.collectionSchedule.findFirst({
+      where: { kind: 'health_check', apiCatalogEntryId: entry.id },
+      select: { id: true },
+    });
+    if (!existing) {
+      await prisma.collectionSchedule.create({
+        data: {
+          kind: 'health_check', apiCatalogEntryId: entry.id,
+          intervalMinutes: 60, enabled: true, nextRunAt: new Date(),
+        },
+      });
+      schedules++;
+    }
+  }
+  return { entries: CATALOG_SEED.length, schedules };
 }

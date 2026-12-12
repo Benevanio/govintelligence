@@ -79,6 +79,7 @@ import { requiredAccess } from '../modules/auth/rbac';
 const okDeps = (): MappingDeps => ({
   discovery: jest.fn(async () => ({ status: 'done' as const, detail: '2 fontes identificadas' })),
   collection: jest.fn(async () => ({ status: 'done' as const, detail: '71 licitações' })),
+  transparencyPortal: jest.fn(async () => ({ status: 'done' as const, detail: 'Portal: 12 registros' })),
   siconfi: jest.fn(async () => ({ status: 'done' as const, detail: 'DCA coletado' })),
   ibgePopulation: jest.fn(async () => ({ status: 'done' as const, detail: '27.345 habitantes' })),
   healthChecks: jest.fn(async () => ({ status: 'done' as const, detail: 'PNCP no ar' })),
