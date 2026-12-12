@@ -134,6 +134,13 @@ export const env = {
     apiLatencyMs: int('ANOMALY_API_LATENCY_MS', 5_000),
     apiErrorRatePct: int('ANOMALY_API_ERROR_RATE_PCT', 50),
   },
+  mapping: {
+    // Mapeamento completo é público, sem login (Seção 19). Anti-abuso:
+    // cooldown por município após concluir, fila com teto de execuções
+    // simultâneas e rate limit por IP específico do disparo (abaixo).
+    cooldownMinutes: int('MAPPING_COOLDOWN_MINUTES', 60),
+    maxConcurrent: int('MAPPING_MAX_CONCURRENT', 2),
+  },
   rateLimit: {
     windowMs: int('RATE_LIMIT_WINDOW_MS', 60_000),
     readPerIp: int('RATE_LIMIT_READ_PER_IP', 600),
@@ -141,6 +148,9 @@ export const env = {
     writePerUser: int('RATE_LIMIT_WRITE_PER_USER', 300),
     loginPerIp: int('RATE_LIMIT_LOGIN_PER_IP', 10),
     loginWindowMs: int('RATE_LIMIT_LOGIN_WINDOW_MS', 15 * 60_000),
+    // Disparo público de mapeamento: teto próprio por IP (sem login).
+    mappingPerIp: int('RATE_LIMIT_MAPPING_PER_IP', 10),
+    mappingWindowMs: int('RATE_LIMIT_MAPPING_WINDOW_MS', 60 * 60_000),
   },
 } as const;
 

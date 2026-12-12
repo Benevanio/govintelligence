@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { env } from '../../config/env';
@@ -24,6 +25,8 @@ export interface AuthPluginOptions {
     writePerUser: number;
     loginPerIp: number;
     loginWindowMs: number;
+    mappingPerIp: number;
+    mappingWindowMs: number;
   };
 }
 
@@ -81,6 +84,23 @@ async function authenticate(
   };
 }
 
+/** Disparo público de mapeamento (sem login): start/retry do botão único. */
+export function isPublicMappingTrigger(method: string, path: string): boolean {
+  return (
+    method.toUpperCase() === 'POST' &&
+    (/^\/api\/mapping\/municipalities\/[^/]+\/start$/.test(path) ||
+      /^\/api\/mapping\/runs\/[^/]+\/retry$/.test(path))
+  );
+}
+
+/**
+ * IP de visitante nunca vai em texto puro para chave de rate limit nem
+ * para a auditoria do disparo público: só hash com sal (segredo do app).
+ */
+export function hashIp(ip: string, secret: string): string {
+  return createHash('sha256').update(`${secret}:${ip}`).digest('hex').slice(0, 32);
+}
+
 function sendRateLimited(reply: FastifyReply, retryAfterSeconds: number, limit: number) {
   return reply
     .header('Retry-After', String(retryAfterSeconds))
@@ -118,10 +138,17 @@ export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOpt
     if (!path.startsWith('/api/') && !path.startsWith('/health') && path !== '/metrics') return;
 
     const isLogin = path === '/api/auth/login' && req.method === 'POST';
+    const isMappingTrigger = isPublicMappingTrigger(req.method, path);
     const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const ipResult = isLogin
       ? await limiter.check(`login:ip:${req.ip}`, options.rateLimit.loginPerIp, options.rateLimit.loginWindowMs)
-      : await limiter.check(
+      : isMappingTrigger
+        ? await limiter.check(
+            `mapping:ip:${hashIp(req.ip, options.secret)}`,
+            options.rateLimit.mappingPerIp,
+            options.rateLimit.mappingWindowMs
+          )
+        : await limiter.check(
           `${isWrite ? 'write' : 'read'}:ip:${req.ip}`,
           isWrite ? options.rateLimit.writePerIp : options.rateLimit.readPerIp,
           options.rateLimit.windowMs
@@ -195,15 +222,25 @@ export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOpt
     const sensitive = req.method !== 'GET' && req.method !== 'HEAD' && path.startsWith('/api/');
     if (!sensitive) return;
     try {
+      // Disparo público de mapeamento: auditoria sem dado pessoal
+      // desnecessário — IP só como hash com sal, sem user-agent.
+      const publicMapping = isPublicMappingTrigger(req.method, path);
       await options.store.recordAudit({
         userId: req.authUser?.id ?? null,
-        action: path === '/api/auth/login' ? 'auth.login' : 'http.write',
+        action:
+          path === '/api/auth/login'
+            ? 'auth.login'
+            : publicMapping
+              ? path.endsWith('/retry')
+                ? 'mapping.public_retry'
+                : 'mapping.public_start'
+              : 'http.write',
         resource: path.split('/').slice(0, 3).join('/'),
         method: req.method,
         path,
         statusCode: reply.statusCode,
-        ip: req.ip,
-        userAgent: req.headers['user-agent'],
+        ip: publicMapping ? `sha256:${hashIp(req.ip, options.secret)}` : req.ip,
+        userAgent: publicMapping ? undefined : req.headers['user-agent'],
       });
     } catch (err) {
       req.log.error({ err }, 'Falha ao registrar auditoria');

@@ -1,3 +1,4 @@
+import { env } from '../../config/env';
 import { prisma } from '../../database/prisma';
 import { tdb } from '../territorial/db';
 import { enqueueDiscovery, runDiscoveryJob } from '../territorial/discovery';
@@ -19,7 +20,53 @@ import { collectionQueue } from '../collections/collection.queue';
  * Idempotente: uma execução ativa por município (clique repetido devolve a
  * mesma). Retomável: retry só reexecuta etapas que falharam/ficaram
  * indisponíveis; no boot, execuções pendentes/interrompidas voltam à fila.
+ *
+ * Público, sem login (Seção 19): qualquer visitante dispara. Anti-abuso
+ * sem cadastro: cooldown por município após concluir, fila com teto de
+ * execuções simultâneas (posição na fila declarada) e rate limit por IP
+ * no plugin de auth. Operador logado (analyst+/admin) pode furar o
+ * cooldown; visitante, não.
  */
+
+export interface MappingCooldown {
+  active: true;
+  mappedAt: Date;
+  nextAllowedAt: Date;
+  retryAfterSeconds: number;
+  message: string;
+}
+
+export interface StartMappingOptions {
+  requestedById?: string;
+  /** Só operador logado (analyst+/admin) fura o cooldown. */
+  bypassCooldown?: boolean;
+  cooldownMinutes?: number;
+  now?: Date;
+}
+
+function cooldownFor(
+  finishedAt: Date | null | undefined,
+  opts: StartMappingOptions
+): MappingCooldown | null {
+  if (opts.bypassCooldown || !finishedAt) return null;
+  const minutes = opts.cooldownMinutes ?? env.mapping.cooldownMinutes;
+  if (minutes <= 0) return null;
+  const now = opts.now ?? new Date();
+  const nextAllowedAt = new Date(finishedAt.getTime() + minutes * 60_000);
+  if (nextAllowedAt.getTime() <= now.getTime()) return null;
+  const retryAfterSeconds = Math.ceil((nextAllowedAt.getTime() - now.getTime()) / 1000);
+  const agoMinutes = Math.max(0, Math.round((now.getTime() - finishedAt.getTime()) / 60_000));
+  return {
+    active: true,
+    mappedAt: finishedAt,
+    nextAllowedAt,
+    retryAfterSeconds,
+    message:
+      `Este município já foi mapeado há ${agoMinutes} min. ` +
+      `Os dados abaixo são os mais recentes; um novo mapeamento pode ser ` +
+      `iniciado a partir de ${nextAllowedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
+  };
+}
 
 export const MAPPING_STEPS = [
   { key: 'discovery', label: 'Procurar fontes oficiais (prefeitura, câmara, transparência…)' },
@@ -225,12 +272,19 @@ const STEP_RUNNERS: Record<MappingStepKey, (deps: MappingDeps, m: MunicipalityLi
   coverage: (d, m) => d.coverage(m),
 };
 
-function serializeRun(run: Record<string, unknown>, steps: Record<string, unknown>[]) {
+function serializeRun(
+  run: Record<string, unknown>,
+  steps: Record<string, unknown>[],
+  queuePosition: number | null = null
+) {
   const doneCount = steps.filter((s) => ['done', 'failed', 'unavailable'].includes(String(s.status))).length;
   return {
     id: String(run.id),
     municipalityId: String(run.municipalityId),
     status: run.status,
+    // Espera declarada: posição na fila quando pendente (1 = próximo).
+    queuePosition: run.status === 'pending' ? queuePosition : null,
+    maxConcurrent: Math.max(1, env.mapping.maxConcurrent),
     progressPercent: steps.length ? Math.round((doneCount / steps.length) * 100) : 0,
     startedAt: run.startedAt ?? null,
     finishedAt: run.finishedAt ?? null,
@@ -254,7 +308,16 @@ export async function getMappingRun(runId: string) {
   const run = await tdb.mappingRun.findUnique({ where: { id: runId } });
   if (!run) return null;
   const steps = await tdb.mappingStep.findMany({ where: { runId }, orderBy: { position: 'asc' } });
-  return serializeRun(run, steps);
+  let queuePosition: number | null = null;
+  if (run.status === 'pending') {
+    const pending = await tdb.mappingRun.findMany({
+      where: { status: 'pending' },
+      orderBy: { createdAt: 'asc' },
+    });
+    const idx = pending.findIndex((r: Record<string, unknown>) => String(r.id) === runId);
+    queuePosition = idx >= 0 ? idx + 1 : null;
+  }
+  return serializeRun(run, steps, queuePosition);
 }
 
 export async function getLatestMappingRun(municipalityId: string) {
@@ -266,8 +329,9 @@ export async function getLatestMappingRun(municipalityId: string) {
   return getMappingRun(String(run.id));
 }
 
-// Fila em processo (concorrência 2): o estado durável vive no banco, então
-// restart não perde a execução — boot reenfileira pendentes/interrompidas.
+// Fila em processo com teto global de execuções simultâneas
+// (MAPPING_MAX_CONCURRENT, padrão 2): o estado durável vive no banco,
+// então restart não perde a execução — boot reenfileira pendentes.
 const queue: string[] = [];
 const running = new Set<string>();
 let depsOverride: MappingDeps | null = null;
@@ -283,7 +347,7 @@ function enqueue(runId: string): void {
 }
 
 function drain(): void {
-  while (running.size < 2 && queue.length > 0) {
+  while (running.size < Math.max(1, env.mapping.maxConcurrent) && queue.length > 0) {
     const runId = queue.shift();
     if (!runId) break;
     running.add(runId);
@@ -298,12 +362,20 @@ function drain(): void {
 
 /**
  * Inicia (ou devolve a execução ativa) o mapeamento completo.
- * Clique repetido não duplica: idempotente por município.
+ * Clique repetido não duplica: idempotente por município. Município
+ * mapeado há pouco devolve a execução recente com o cooldown declarado,
+ * sem disparar coleta nova (visitante); operador pode furar.
  */
 export async function startMapping(
   municipalityId: string,
-  requestedById?: string
-): Promise<{ run: NonNullable<Awaited<ReturnType<typeof getMappingRun>>>; alreadyRunning: boolean }> {
+  options: string | StartMappingOptions = {}
+): Promise<{
+  run: NonNullable<Awaited<ReturnType<typeof getMappingRun>>>;
+  alreadyRunning: boolean;
+  cooldown: MappingCooldown | null;
+}> {
+  const opts: StartMappingOptions =
+    typeof options === 'string' ? { requestedById: options } : options;
   const municipality = await prisma.municipality.findUnique({ where: { id: municipalityId } });
   if (!municipality) throw new Error('Município não encontrado.');
 
@@ -315,11 +387,25 @@ export async function startMapping(
     enqueue(String(active.id));
     const run = await getMappingRun(String(active.id));
     if (!run) throw new Error('Execução de mapeamento não encontrada.');
-    return { run, alreadyRunning: true };
+    return { run, alreadyRunning: true, cooldown: null };
+  }
+
+  const latest = await tdb.mappingRun.findFirst({
+    where: { municipalityId, status: { in: ['completed', 'completed_with_warnings'] } },
+    orderBy: { createdAt: 'desc' },
+  });
+  const cooldown = cooldownFor(
+    latest?.finishedAt ? new Date(String(latest.finishedAt)) : null,
+    opts
+  );
+  if (latest && cooldown) {
+    const run = await getMappingRun(String(latest.id));
+    if (!run) throw new Error('Execução de mapeamento não encontrada.');
+    return { run, alreadyRunning: false, cooldown };
   }
 
   const created = await tdb.mappingRun.create({
-    data: { municipalityId, status: 'pending', requestedById: requestedById ?? null },
+    data: { municipalityId, status: 'pending', requestedById: opts.requestedById ?? null },
   });
   await tdb.mappingStep.createMany({
     data: MAPPING_STEPS.map((step, position) => ({
@@ -329,16 +415,41 @@ export async function startMapping(
   enqueue(String(created.id));
   const run = await getMappingRun(String(created.id));
   if (!run) throw new Error('Execução de mapeamento não encontrada.');
-  return { run, alreadyRunning: false };
+  return { run, alreadyRunning: false, cooldown: null };
 }
 
-/** Retoma uma execução: só etapas falhadas/indisponíveis rodam de novo. */
-export async function retryMapping(runId: string) {
+/**
+ * Retoma uma execução: só etapas falhadas/indisponíveis rodam de novo.
+ * Público como o disparo, com o mesmo cooldown por município — retomar
+ * em loop não vira coleta infinita. Sem etapa pendente, é no-op honesto.
+ */
+export async function retryMapping(
+  runId: string,
+  opts: StartMappingOptions = {}
+): Promise<{
+  run: NonNullable<Awaited<ReturnType<typeof getMappingRun>>>;
+  cooldown: MappingCooldown | null;
+} | null> {
   const run = await tdb.mappingRun.findUnique({ where: { id: runId } });
   if (!run) return null;
   if (run.status === 'pending' || run.status === 'running') {
     enqueue(runId);
-    return getMappingRun(runId);
+    const current = await getMappingRun(runId);
+    return current ? { run: current, cooldown: null } : null;
+  }
+  const steps = await tdb.mappingStep.findMany({ where: { runId } });
+  const retryable = steps.some((s) => s.status === 'failed' || s.status === 'unavailable');
+  if (!retryable) {
+    const current = await getMappingRun(runId);
+    return current ? { run: current, cooldown: null } : null;
+  }
+  const cooldown = cooldownFor(
+    run.finishedAt ? new Date(String(run.finishedAt)) : null,
+    opts
+  );
+  if (cooldown) {
+    const current = await getMappingRun(runId);
+    return current ? { run: current, cooldown } : null;
   }
   await tdb.mappingStep.updateMany({
     where: { runId, status: { in: ['failed', 'unavailable'] } },
@@ -349,7 +460,8 @@ export async function retryMapping(runId: string) {
     data: { status: 'pending', finishedAt: null },
   });
   enqueue(runId);
-  return getMappingRun(runId);
+  const current = await getMappingRun(runId);
+  return current ? { run: current, cooldown: null } : null;
 }
 
 /** Executa as etapas pendentes em ordem, persistindo cada transição. */

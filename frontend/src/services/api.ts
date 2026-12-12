@@ -251,16 +251,26 @@ export interface MappingStep {
   startedAt: string | null;
   finishedAt: string | null;
 }
+export interface MappingCooldown {
+  active: true;
+  mappedAt: string;
+  nextAllowedAt: string;
+  retryAfterSeconds: number;
+  message: string;
+}
 export interface MappingRun {
   id: string;
   municipalityId: string;
   status: 'pending' | 'running' | 'completed' | 'completed_with_warnings' | 'failed';
   progressPercent: number;
+  queuePosition?: number | null;
+  maxConcurrent?: number;
   startedAt: string | null;
   finishedAt: string | null;
   createdAt: string;
   steps: MappingStep[];
   alreadyRunning?: boolean;
+  cooldown?: MappingCooldown | null;
 }
 export const startMapping = (municipalityId: string): Promise<MappingRun> =>
   api.post(`/mapping/municipalities/${municipalityId}/start`).then((r) => r.data);

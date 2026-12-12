@@ -68,7 +68,17 @@ export function requiredAccess(method: string, rawPath: string): Access {
     return ADMIN; // criar/editar/excluir município é administração
   }
   if (path.startsWith('/api/collections')) return m === 'DELETE' ? ADMIN : ANALYST;
-  if (path.startsWith('/api/mapping')) return ANALYST; // disparar/retomar mapeamento
+  // Mapeamento completo é público, sem login (Seção 19): qualquer visitante
+  // dispara/retoma. Anti-abuso é cooldown por município + rate limit por IP
+  // + fila limitada, não cadastro. Operação/admin seguem protegidos abaixo.
+  if (
+    m === 'POST' &&
+    (/^\/api\/mapping\/municipalities\/[^/]+\/start$/.test(path) ||
+      /^\/api\/mapping\/runs\/[^/]+\/retry$/.test(path))
+  ) {
+    return 'public';
+  }
+  if (path.startsWith('/api/mapping')) return ANALYST;
   if (path.startsWith('/api/imports')) return ANALYST;
   if (path.startsWith('/api/analytics')) return ANALYST; // POST /run
   if (path.startsWith('/api/findings')) return m === 'DELETE' ? ADMIN : ANALYST;

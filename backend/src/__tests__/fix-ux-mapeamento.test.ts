@@ -161,6 +161,8 @@ describe('mapeamento completo — um botão, progresso real', () => {
 
     const deps2 = okDeps();
     setMappingDepsForTests(deps2);
+    // Cooldown público já passou: retomar volta a ser permitido.
+    db.runs[0].finishedAt = new Date(Date.now() - 2 * 60 * 60_000);
     await retryMapping(run.id);
     await waitFor(() => db.runs[0].status === 'completed');
 
@@ -186,10 +188,14 @@ describe('mapeamento completo — um botão, progresso real', () => {
 });
 
 describe('RBAC do mapeamento', () => {
-  it('progresso é leitura pública; disparar/retomar exige analista+', () => {
+  it('mapear é público, sem login; operação/admin seguem protegidos', () => {
     expect(requiredAccess('GET', '/api/mapping/municipalities/x/latest')).toBe('public');
     expect(requiredAccess('GET', '/api/mapping/runs/x')).toBe('public');
-    expect(requiredAccess('POST', '/api/mapping/municipalities/x/start')).toEqual(['admin', 'analyst']);
-    expect(requiredAccess('POST', '/api/mapping/runs/x/retry')).toEqual(['admin', 'analyst']);
+    expect(requiredAccess('POST', '/api/mapping/municipalities/x/start')).toBe('public');
+    expect(requiredAccess('POST', '/api/mapping/runs/x/retry')).toBe('public');
+    expect(requiredAccess('PUT', '/api/settings')).toEqual(['admin']);
+    expect(requiredAccess('POST', '/api/schedules')).toEqual(['admin']);
+    expect(requiredAccess('DELETE', '/api/municipalities/x')).toEqual(['admin']);
+    expect(requiredAccess('POST', '/api/imports')).toEqual(['admin', 'analyst']);
   });
 });

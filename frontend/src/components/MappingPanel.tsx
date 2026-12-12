@@ -1,13 +1,11 @@
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, CheckCircle2, Circle, Loader2, LogIn, Play, RotateCcw, XCircle,
+  AlertTriangle, CheckCircle2, Circle, Loader2, Play, RotateCcw, XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   getLatestMapping, retryMapping, startMapping, type MappingRun, type MappingStep,
 } from '../services/api';
-import { useAuth } from '../auth/AuthContext';
 import { formatDateTime } from '../utils';
 
 const STEP_ICON: Record<MappingStep['status'], React.ReactNode> = {
@@ -32,8 +30,8 @@ export function isMappingActive(run: MappingRun | null | undefined): boolean {
 
 /**
  * Botão "Iniciar mapeamento completo" + progresso passo a passo.
- * Visitante acompanha tudo sem login; disparar exige área de operação
- * (analista/admin) e a tela explica isso sem beco sem saída.
+ * Público, sem login: qualquer visitante dispara e acompanha.
+ * Cooldown/fila são declarados na tela, sem pedir cadastro.
  */
 export function MappingPanel({
   municipalityId,
@@ -45,8 +43,6 @@ export function MappingPanel({
   compact?: boolean;
 }) {
   const qc = useQueryClient();
-  const { user, hasRole } = useAuth();
-  const canOperate = hasRole('admin', 'analyst');
 
   const latest = useQuery({
     queryKey: ['mapping-latest', municipalityId],
@@ -68,52 +64,52 @@ export function MappingPanel({
   const startMut = useMutation({
     mutationFn: () => startMapping(municipalityId),
     onSuccess: (data) => {
-      toast.success(data.alreadyRunning
-        ? `O mapeamento de ${municipalityLabel} já está rodando.`
-        : `Mapeamento de ${municipalityLabel} iniciado!`);
+      if (data.cooldown) {
+        toast(data.cooldown.message, { icon: 'ℹ️', duration: 6000 });
+      } else {
+        toast.success(data.alreadyRunning
+          ? `O mapeamento de ${municipalityLabel} já está rodando.`
+          : `Mapeamento de ${municipalityLabel} iniciado!`);
+      }
       invalidate();
     },
-    onError: () => toast.error('Não foi possível iniciar o mapeamento. Tente de novo.'),
+    onError: (err: unknown) => {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      toast.error(status === 429
+        ? 'Muitos mapeamentos pedidos deste aparelho. Aguarde um pouco e tente de novo — sem cadastro, é só esperar.'
+        : 'Não foi possível iniciar o mapeamento. Tente de novo.');
+    },
   });
   const retryMut = useMutation({
     mutationFn: () => retryMapping(run!.id),
-    onSuccess: () => { toast.success('Retomando as etapas que faltaram…'); invalidate(); },
+    onSuccess: (data) => {
+      if (data.cooldown) toast(data.cooldown.message, { icon: 'ℹ️', duration: 6000 });
+      else toast.success('Retomando as etapas que faltaram…');
+      invalidate();
+    },
     onError: () => toast.error('Não foi possível retomar o mapeamento.'),
   });
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        {canOperate ? (
-          <button
-            onClick={() => startMut.mutate()}
-            disabled={active || startMut.isPending}
-            className="btn-primary text-base px-6 py-3 flex items-center gap-2 disabled:opacity-60"
-          >
-            {active || startMut.isPending
-              ? <Loader2 size={18} className="animate-spin" />
-              : <Play size={18} />}
-            {active
-              ? `Mapeando ${municipalityLabel}… ${run?.progressPercent ?? 0}%`
-              : run
-                ? 'Atualizar mapeamento completo'
-                : 'Iniciar mapeamento completo'}
-          </button>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm text-gray-600 dark:text-gray-300 max-w-md">
-              {user
-                ? 'Seu perfil é de consulta. Quem dispara o mapeamento é a equipe de operação — os dados públicos ficam visíveis aqui para todo mundo.'
-                : 'Você pode consultar tudo sem login. Para disparar o mapeamento, entre na área de operação.'}
-            </span>
-            {!user && (
-              <Link to="/login" className="btn-primary flex items-center gap-2">
-                <LogIn size={16} /> Entrar para mapear
-              </Link>
-            )}
-          </div>
-        )}
-        {run && !active && hasWarnings && canOperate && (
+        <button
+          onClick={() => startMut.mutate()}
+          disabled={active || startMut.isPending}
+          className="btn-primary text-base px-6 py-3 flex items-center gap-2 disabled:opacity-60"
+        >
+          {active || startMut.isPending
+            ? <Loader2 size={18} className="animate-spin" />
+            : <Play size={18} />}
+          {active
+            ? run?.status === 'pending'
+              ? `Na fila para mapear ${municipalityLabel}${run.queuePosition ? ` (posição ${run.queuePosition})` : ''}…`
+              : `Mapeando ${municipalityLabel}… ${run?.progressPercent ?? 0}%`
+            : run
+              ? 'Atualizar mapeamento completo'
+              : 'Iniciar mapeamento completo'}
+        </button>
+        {run && !active && hasWarnings && (
           <button
             onClick={() => retryMut.mutate()}
             disabled={retryMut.isPending}
@@ -123,6 +119,11 @@ export function MappingPanel({
           </button>
         )}
       </div>
+      <p className="text-xs text-gray-500">
+        Sem login e sem cadastro: qualquer pessoa pode mapear. Para não
+        sobrecarregar as fontes oficiais, um município mapeado há pouco
+        entra em espera antes do próximo mapeamento.
+      </p>
 
       {!run && !latest.isLoading && (
         <p className="text-sm text-gray-500">
