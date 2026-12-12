@@ -15,9 +15,12 @@ import { prisma } from '../../database/prisma';
  *   https://servicodados.ibge.gov.br/api/v1/localidades/ acessível, com
  *   endpoints de municípios/UF documentados. Operational (docs validadas;
  *   health check confirma o endpoint de dados em runtime).
- * - PNCP: documentação/endpoints conhecidos (api/consulta/v1), mas a
- *   tentativa de validação nesta sessão não obteve resposta — fica
- *   "unverified" até o primeiro health check/coletor confirmar.
+ * - PNCP: VALIDADO ao vivo em 2026-12-12 com Porto da Folha (2805604):
+ *   modalidade 6 → 200/2 registros, dispensa (8) em 2026 → 200/16,
+ *   janela vazia → 204; /contratos com cnpjOrgao=13131982000100 →
+ *   71 contratos em 2026. Operational. Armadilhas: codigoModalidade
+ *   Contratacao obrigatório (403 sem), filtro codigoMunicipioIbge,
+ *   /contratos ignora uf/municipioIbge (filtro correto: cnpjOrgao).
  * - Demais (CGU, dados.gov.br, TCU, TSE, Banco Central, Compras.gov.br,
  *   INEP, DATASUS, IPEA): "candidate", sem URL de health check presumida
  *   além da oficial conhecida; validar antes de usar.
@@ -73,7 +76,7 @@ export const CATALOG_SEED: CatalogSeedEntry[] = [
       status: 'operational',
       validatedAt: VALIDATED_AT,
       validationEvidence:
-        'GET https://apidatalake.tesouro.gov.br/ords/siconfi/tt/entes em 2026-12-12 respondeu JSON com itens {cod_ibge, ente, uf, esfera, exercicio, populacao, cnpj}.',
+        'GET /entes em 2026-12-12: 200, 5.598 entes (Porto da Folha pop. 27.348). RREO 2026 período 5 e DCA 2025 com itens reais; RGF 2025 período 3 com co_poder=E (despesa com pessoal).',
     },
   },
   {
@@ -99,7 +102,7 @@ export const CATALOG_SEED: CatalogSeedEntry[] = [
       status: 'operational',
       validatedAt: VALIDATED_AT,
       validationEvidence:
-        'Documentação oficial https://servicodados.ibge.gov.br/api/v1/localidades/ acessada em 2026-12-12, com endpoints de municípios por UF e município por identificador documentados.',
+        'Localidades 200 em 2026-12-12; população via agregados 6579/variável 9324: Porto da Folha 27.345 hab. (2026).',
     },
   },
   {
@@ -114,19 +117,20 @@ export const CATALOG_SEED: CatalogSeedEntry[] = [
       slug: 'pncp-consulta',
       name: 'PNCP — API de consulta (contratações e contratos)',
       description:
-        'Contratações e contratos de todos os entes, filtráveis por UF e código IBGE do município.',
+        'Contratações (codigoModalidadeContratacao + codigoMunicipioIbge) e contratos (cnpjOrgao) de todos os entes.',
       officialUrl: 'https://pncp.gov.br/api/consulta/v1',
       healthCheckUrl:
-        'https://pncp.gov.br/api/consulta/v1/contratos?dataInicial=20260101&dataFinal=20260131&uf=SE&municipioIbge=2805604&pagina=1&tamanhoPagina=1',
+        'https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao?dataInicial=20260101&dataFinal=20261231&codigoModalidadeContratacao=8&codigoMunicipioIbge=2805604&pagina=1&tamanhoPagina=1',
       authType: 'none',
       methods: ['GET'],
       format: 'json',
       rateLimit: 'tamanhoPagina máximo documentado: 50',
       version: 'v1',
       classification: 'licitacoes-contratos',
-      status: 'unverified',
+      status: 'operational',
+      validatedAt: VALIDATED_AT,
       validationEvidence:
-        'Endpoints documentados no manual das APIs de consulta; tentativa de validação em 2026-12-12 não obteve resposta nesta sessão. Promover a operational só após health check/coletor confirmar.',
+        'Validado ao vivo em 2026-12-12 (Porto da Folha 2805604): contratações modalidade 6 → 200/2, dispensa 8 em 2026 → 200/16, vazio → 204; contratos cnpjOrgao=13131982000100 → 71 em 2026. Sem codigoModalidadeContratacao → 403; /contratos ignora uf/municipioIbge.',
     },
   },
   {

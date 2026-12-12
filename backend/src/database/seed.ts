@@ -7,12 +7,14 @@ async function seed() {
 
   const portoDaFolha = await prisma.municipality.upsert({
     where: { ibgeCode: '2805604' },
-    update: {},
+    // CNPJ corrigido em 2026-12-12: validado no PNCP/SICONFI
+    // (o anterior, 13.291.026/0001-00, era rejeitado com 422).
+    update: { cnpj: '13.131.982/0001-00' },
     create: {
       state: 'SE',
       city: 'Porto da Folha',
       ibgeCode: '2805604',
-      cnpj: '13.291.026/0001-00',
+      cnpj: '13.131.982/0001-00',
       transparencyPortalUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
       apiUrl: 'https://portodafolha.se.gov.br/portal',
       enabled: true,

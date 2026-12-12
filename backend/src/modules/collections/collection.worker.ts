@@ -6,6 +6,7 @@ import { PortoDaFolhaAdapter } from '../../adapters/porto-da-folha.adapter';
 import { GenericMunicipalAdapter } from '../../adapters/generic-municipal.adapter';
 import { PncpAdapter } from '../../adapters/pncp.adapter';
 import { PortalError } from '../../lib/portal/portal-error';
+import { diffFields, recordChangeEvents } from '../change-events/change-events';
 
 export class CollectionWorker {
   private intervalId?: NodeJS.Timeout;
@@ -125,6 +126,18 @@ export class CollectionWorker {
           const { supplierName, supplierDocument, ...procData } = proc;
           const data = { ...procData, collectedAt: new Date() };
           if (existing) {
+            await recordChangeEvents({
+              municipalityId: collection.municipalityId,
+              entityType: 'procurement',
+              entityId: existing.id,
+              externalId: proc.externalId,
+              source: proc.externalId?.startsWith('PNCP:') ? 'PNCP' : adapter.name,
+              changes: diffFields(
+                existing as unknown as Record<string, unknown>,
+                data as unknown as Record<string, unknown>,
+                ['status', 'estimatedValue', 'awardedValue', 'object', 'modality']
+              ),
+            });
             await prisma.procurement.update({ where: { id: existing.id }, data });
             recordsUpdated++;
           } else {
@@ -185,6 +198,18 @@ export class CollectionWorker {
               contractsNew++;
               recordsNew++;
             } else {
+              await recordChangeEvents({
+                municipalityId: collection.municipalityId,
+                entityType: 'contract',
+                entityId: existing.id,
+                externalId: contract.externalId,
+                source: contract.externalId?.startsWith('PNCP:') ? 'PNCP' : adapter.name,
+                changes: diffFields(
+                  existing as unknown as Record<string, unknown>,
+                  data as unknown as Record<string, unknown>,
+                  ['status', 'initialValue', 'currentValue', 'object', 'endDate']
+                ),
+              });
               await prisma.contract.update({ where: { id: existing.id }, data });
               recordsUpdated++;
             }

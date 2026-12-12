@@ -190,3 +190,38 @@ série fiscal do SICONFI.
 6. **Fase 6 — Escala:** fila de coleta por município com checkpoint
    (janela mensal já é a unidade natural), cache de bronze, agregações gold
    materializadas e cadastro em massa de municípios via IBGE.
+
+
+## Fase 2 — integrações implementadas (2026-12-12)
+
+Validações ao vivo e decisões (evidência, não presunção):
+
+- **PNCP operacional.** Contratações: `codigoModalidadeContratacao`
+  obrigatório (403 sem ele) + `codigoMunicipioIbge`; varredura 1–13.
+  Porto da Folha: modalidade 6 → 2 registros, dispensa (8) em 2026 → 16,
+  vazio → 204. Contratos: `/contratos` ignora `uf`/`municipioIbge`
+  (247.903 registros nacionais) — filtro correto e obrigatório é
+  `cnpjOrgao`; Prefeitura de Porto da Folha = 13.131.982/0001-00
+  (71 contratos em 2026; o CNPJ anterior do seed era rejeitado com 422).
+  Anti-contaminação: registro sem IBGE/CNPJ batendo é descartado.
+- **SICONFI.** `/entes` 200 (5.598 entes); RREO 2026 p.5, DCA 2025 e
+  RGF 2025 p.3 (`co_poder=E`) com itens reais. Modelos
+  `FiscalReport`/`FiscalEntry`, rotas `/api/integrations/fiscal` (GET
+  público) e disparo analyst+. Re-coleta com valor divergente gera
+  `ChangeEvent`.
+- **IBGE.** Localidades 200; população agregados 6579/9324 = 27.345 hab.
+  (Porto da Folha, 2026) gravada em `Municipality.population*` para
+  gasto per capita. Ausência (`...`) nunca vira zero.
+- **Folha: coleta automática inviável, importação é o caminho.**
+  `robots.txt` de portodafolha.se.gov.br proíbe `/portal/` e
+  csv/xlsx/pdf; TCE-SE sem resposta. Scraping do adapter municipal foi
+  **desativado** com justificativa no código. Folha entra por
+  `/api/imports` com `entityType=payroll`: validação de competência,
+  CPF mascarado no formato oficial, dedup determinístico por
+  município+matrícula/nome+competência+órgão, ChangeEvent em divergência.
+- **Agendamento por fonte** (`CollectionSchedule`): coleta, health
+  check, SICONFI e IBGE recorrentes com claim atômico anti-duplicação,
+  `lastError` registrado e rotas admin em `/api/schedules`.
+- **ChangeEvent** em re-coleta de licitação, contrato, entrada fiscal e
+  folha: campo, antes/depois, fonte, data. Histórico preservado;
+  mudança não é classificação de irregularidade.

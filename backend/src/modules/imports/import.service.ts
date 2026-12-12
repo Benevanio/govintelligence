@@ -1,7 +1,9 @@
 import ExcelJS from 'exceljs';
 import Papa from 'papaparse';
 import fs from 'fs';
+import { createHash } from 'crypto';
 import { prisma } from '../../database/prisma';
+import { diffFields, recordChangeEvents } from '../change-events/change-events';
 
 interface ImportOptions {
   municipalityId: string;
@@ -30,7 +32,107 @@ const KNOWN_COLUMN_ALIASES: Record<string, string[]> = {
   organ: ['orgao', 'secretaria', 'unidade', 'setor'],
   supplierName: ['fornecedor', 'empresa', 'razao_social', 'contratado', 'nome'],
   supplierDocument: ['cnpj', 'cpf', 'documento', 'cnpj_fornecedor'],
+  // Folha de pagamento (entityType=payroll). Coleta automática da folha de
+  // Porto da Folha é inviável: robots.txt do portal proíbe /portal/ e
+  // arquivos csv/xlsx/pdf, e o TCE-SE não respondeu (2026-12-12). O caminho
+  // legítimo é o arquivo público exportado pelo usuário/recursos humanos.
+  servantName: ['nome_servidor', 'servidor', 'nome'],
+  servantDocument: ['cpf', 'cpf_servidor', 'documento'],
+  registration: ['matricula', 'registro', 'id_servidor'],
+  role: ['cargo', 'funcao', 'cargo_funcao'],
+  employmentType: ['vinculo', 'tipo_vinculo', 'regime'],
+  year: ['ano', 'exercicio'],
+  month: ['mes', 'competencia_mes'],
+  competence: ['competencia', 'mes_ano', 'referencia'],
+  grossAmount: ['remuneracao_bruta', 'salario_bruto', 'bruto', 'vencimento_bruto', 'total_bruto'],
+  deductionsAmount: ['descontos', 'total_descontos', 'desconto'],
+  netAmount: ['remuneracao_liquida', 'salario_liquido', 'liquido', 'total_liquido'],
 };
+
+/**
+ * Mascara CPF no formato publicado oficialmente (***.123.456-**).
+ * CPF completo nunca é persistido: minimização LGPD. Já mascarado passa
+ * como veio (normalizado); inválido/ausente vira undefined.
+ */
+export function maskCpf(value: unknown): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  const raw = String(value).trim();
+  if (!raw) return undefined;
+  if (raw.includes('*')) return raw;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length !== 11) return undefined;
+  return `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
+}
+
+export interface PayrollRow {
+  servantName: string;
+  documentMasked?: string;
+  registration?: string;
+  role?: string;
+  organ?: string;
+  employmentType?: string;
+  year: number;
+  month: number;
+  grossAmount?: number;
+  deductionsAmount?: number;
+  netAmount?: number;
+  externalId: string;
+}
+
+function parseMoney(val: unknown): number | undefined {
+  if (val === null || val === undefined || val === '') return undefined;
+  const num = Number.parseFloat(String(val).replace(/[R$\s.]/g, '').replace(',', '.'));
+  return Number.isNaN(num) ? undefined : num;
+}
+
+/**
+ * Mapeia/valida uma linha de folha já com colunas resolvidas.
+ * Retorna null (linha ignorada) sem nome ou sem competência válida —
+ * nunca inventa servidor, mês ou valor.
+ */
+export function mapPayrollRow(
+  mapped: Record<string, unknown>,
+  municipalityId: string
+): PayrollRow | null {
+  const servantName = String(mapped.servantName ?? '').trim();
+  if (!servantName) return null;
+
+  let year = Number.parseInt(String(mapped.year ?? ''), 10);
+  let month = Number.parseInt(String(mapped.month ?? ''), 10);
+  if ((!year || !month) && mapped.competence) {
+    const match = String(mapped.competence).match(/(\d{1,2})\D+(\d{4})/);
+    if (match) {
+      month = Number.parseInt(match[1], 10);
+      year = Number.parseInt(match[2], 10);
+    }
+  }
+  if (!year || year < 2000 || year > 2100 || !month || month < 1 || month > 12) return null;
+
+  const registration = mapped.registration ? String(mapped.registration).trim() : undefined;
+  const organ = mapped.organ ? String(mapped.organ).trim() : undefined;
+  const identity = registration || servantName.toLowerCase();
+  const externalId =
+    'IMPORT-FOLHA:' +
+    createHash('sha256')
+      .update([municipalityId, identity, year, month, organ ?? ''].join('|'))
+      .digest('hex')
+      .slice(0, 32);
+
+  return {
+    servantName,
+    documentMasked: maskCpf(mapped.servantDocument),
+    registration,
+    role: mapped.role ? String(mapped.role).trim() : undefined,
+    organ,
+    employmentType: mapped.employmentType ? String(mapped.employmentType).trim() : undefined,
+    year,
+    month,
+    grossAmount: parseMoney(mapped.grossAmount),
+    deductionsAmount: parseMoney(mapped.deductionsAmount),
+    netAmount: parseMoney(mapped.netAmount),
+    externalId,
+  };
+}
 
 function cellToString(val: ExcelJS.CellValue): string {
   if (val === null || val === undefined) return '';
@@ -123,6 +225,11 @@ export class ImportService {
         } else if (options.entityType === 'payment') {
           await this.savePayment(mapped, options.municipalityId);
           result.new++;
+        } else if (options.entityType === 'payroll') {
+          const outcome = await this.savePayroll(mapped, options.municipalityId);
+          if (outcome === 'new') result.new++;
+          else if (outcome === 'updated') result.updated++;
+          else result.ignored++;
         } else {
           result.ignored++;
         }
@@ -209,6 +316,78 @@ export class ImportService {
         externalId: `IMPORT-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       },
     });
+  }
+
+  private async savePayroll(
+    data: Record<string, unknown>,
+    municipalityId: string
+  ): Promise<'new' | 'updated' | 'ignored'> {
+    const row = mapPayrollRow(data, municipalityId);
+    if (!row) return 'ignored';
+
+    const servantExternalId = `IMPORT-FOLHA-SERVIDOR:${createHash('sha256')
+      .update([municipalityId, row.registration || row.servantName.toLowerCase()].join('|'))
+      .digest('hex')
+      .slice(0, 32)}`;
+    const servant = await prisma.publicServant.upsert({
+      where: { municipalityId_externalId: { municipalityId, externalId: servantExternalId } },
+      update: {
+        name: row.servantName,
+        documentMasked: row.documentMasked,
+        registration: row.registration,
+        role: row.role,
+        organ: row.organ,
+        employmentType: row.employmentType,
+        collectedAt: new Date(),
+      },
+      create: {
+        municipalityId,
+        externalId: servantExternalId,
+        name: row.servantName,
+        documentMasked: row.documentMasked,
+        registration: row.registration,
+        role: row.role,
+        organ: row.organ,
+        employmentType: row.employmentType,
+        collectedAt: new Date(),
+      },
+    });
+
+    const existing = await prisma.payrollEntry.findFirst({
+      where: { municipalityId, externalId: row.externalId },
+    });
+    const data_ = {
+      publicServantId: servant.id,
+      year: row.year,
+      month: row.month,
+      role: row.role,
+      organ: row.organ,
+      employmentType: row.employmentType,
+      grossAmount: row.grossAmount,
+      deductionsAmount: row.deductionsAmount,
+      netAmount: row.netAmount,
+      collectedAt: new Date(),
+    };
+    if (existing) {
+      await recordChangeEvents({
+        municipalityId,
+        entityType: 'payroll_entry',
+        entityId: existing.id,
+        externalId: row.externalId,
+        source: 'IMPORT-FOLHA',
+        changes: diffFields(
+          existing as unknown as Record<string, unknown>,
+          data_ as unknown as Record<string, unknown>,
+          ['grossAmount', 'deductionsAmount', 'netAmount', 'role', 'organ']
+        ),
+      });
+      await prisma.payrollEntry.update({ where: { id: existing.id }, data: data_ });
+      return 'updated';
+    }
+    await prisma.payrollEntry.create({
+      data: { ...data_, municipalityId, externalId: row.externalId },
+    });
+    return 'new';
   }
 
   private async savePayment(data: Record<string, unknown>, municipalityId: string) {

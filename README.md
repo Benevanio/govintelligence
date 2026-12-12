@@ -225,20 +225,23 @@ curl -X POST http://localhost:3001/api/diagnostics/portals/probe \
 | `/api/exports` | Exportação em XLSX, CSV e PDF. |
 | `/api/logs` | Log do sistema. |
 | `/api/catalog` | Catálogo de APIs governamentais, health checks, incidentes e alertas (GovIntelligence). |
+| `/api/integrations` | Fiscal SICONFI (GET público), ChangeEvents (GET público), disparo SICONFI/IBGE (analyst+). |
+| `/api/schedules` | Agendamento por fonte — coleta, health check, SICONFI, IBGE (admin). |
 
 Toda resposta de erro tem o formato `{ error, message }`, com código estável em `error`.
 
 ### Autenticação e papéis
 
 Leitura pública (sem login): municípios, licitações, contratos, fornecedores,
-pagamentos, achados, analytics (GET), catálogo de APIs (GET) e `/health`.
+pagamentos, achados, analytics (GET), catálogo de APIs (GET), fiscal SICONFI
+(GET), ChangeEvents (GET) e `/health`.
 Todo o resto exige `Authorization: Bearer <token>`:
 
 | Papel | Pode |
 | --- | --- |
 | `viewer` | Leituras protegidas e exports. |
-| `analyst` | + coletas, importações, rodar análise, health-check do catálogo, reconhecer alertas, dispensar achados. |
-| `admin` | + criar/editar/excluir municípios, exclusões, logs e diagnóstico de portais. |
+| `analyst` | + coletas, importações (incl. folha), disparo SICONFI/IBGE, rodar análise, health-check do catálogo, reconhecer alertas, dispensar achados. |
+| `admin` | + criar/editar/excluir municípios, agendamentos, exclusões, logs e diagnóstico de portais. |
 
 Login: `POST /api/auth/login` · sessão atual: `GET /api/auth/me` ·
 logout (revoga a sessão): `POST /api/auth/logout`.
@@ -311,34 +314,40 @@ plataforma em [docs/AUDITORIA.md](docs/AUDITORIA.md). Resumo:
 
 | Dado | Fonte primária |
 | --- | --- |
-| Licitações e contratos | **PNCP** (API pública de consulta, sem chave) + portal municipal |
-| Pagamentos/empenhos, servidores e folha | **Portal do próprio município** / TCE estadual |
-| Fiscal agregado (RREO/RGF/DCA) | **SICONFI/Tesouro** (planejado) |
-| Municípios e população | **IBGE** (planejado) |
+| Licitações e contratos | **PNCP** (validado ao vivo 2026-12-12) |
+| Servidores e folha | **Importação CSV/XLSX** do arquivo público (coleta automática inviável: robots/TCE) |
+| Fiscal agregado (RREO/RGF/DCA) | **SICONFI/Tesouro** (coletor implementado) |
+| Municípios e população | **IBGE** Localidades + agregados 6579/9324 (coletor implementado) |
 | Sanções a fornecedores | **CGU CEIS/CNEP** (planejado) |
 
 > Atenção: o Portal da Transparência da CGU cobre o **Executivo Federal** —
 > ele não tem folha de servidor municipal nem contrato de prefeitura.
 > Folha municipal vem do portal de cada município ou do TCE estadual.
 
-O `PncpAdapter` (`backend/src/adapters/pncp.adapter.ts`) coleta contratações
-e contratos de qualquer município com código IBGE cadastrado, paginando a
-API de consulta do PNCP, e roda no worker como fonte complementar ao adapter
-municipal.
+O `PncpAdapter` coleta contratações varrendo as modalidades 1–13 com
+`codigoModalidadeContratacao` + `codigoMunicipioIbge` (obrigatórios; sem
+modalidade a API responde 403) e contratos com `cnpjOrgao` obrigatório
+(`/contratos` ignora UF/município e retornaria o Brasil inteiro). Registro
+cujo órgão/município não bate é descartado (anti-contaminação); janela vazia
+(204) é tratada. Mudança de valor/status em re-coleta gera `ChangeEvent`
+antes/depois. Agendamento recorrente por fonte fica em `/api/schedules`
+(claim anti-duplicação entre réplicas).
 
 ### Porto da Folha / SE (fonte inicial)
 
 | Campo | Valor |
 | --- | --- |
 | Código IBGE | 2805604 |
+| CNPJ da Prefeitura | 13.131.982/0001-00 (validado PNCP/SICONFI 2026-12-12) |
 | Portal | https://portodafolha.se.gov.br/portal/licitacoes |
-| Adapter | `PortoDaFolhaAdapter` |
-| Coleta | Scraping HTML via parâmetros GET |
-| Rate limit | 1 req/s |
+| Coleta | PNCP (licitações/contratos) + SICONFI/IBGE + folha por importação |
 
-Campos coletados: número do processo, modalidade, órgão, objeto, data de publicação, situação, URL da fonte.
-
-Limitações conhecidas: o portal pode devolver 403 para acesso automatizado sem cookie de sessão; valores monetários nem sempre aparecem na listagem; não há API pública identificada.
+**Scraping desativado:** o `robots.txt` do portal traz `Disallow: /portal/`
+e bloqueia csv/xlsx/pdf (verificado 2026-12-12) — raspar violaria o robots.
+O TCE-SE não respondeu nas tentativas. Folha entra por importação
+(`entityType=payroll` em `/api/imports`, CSV/XLSX com nome, matrícula, cargo,
+órgão, competência, bruto/descontos/líquido; CPF sempre mascarado, dedup
+determinístico, mudança de valor gera ChangeEvent).
 
 ### Adicionando uma nova fonte
 

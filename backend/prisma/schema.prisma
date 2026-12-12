@@ -16,6 +16,9 @@ model Municipality {
   transparencyPortalUrl String?
   apiUrl               String?
   enabled              Boolean  @default(true)
+  population           Int?     // população estimada (IBGE), p/ gasto per capita
+  populationYear       Int?
+  populationSource     String?  // ex.: IBGE agregados 6579/9324
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -30,6 +33,9 @@ model Municipality {
   organUnits           OrganUnit[]
   publicServants       PublicServant[]
   payrollEntries       PayrollEntry[]
+  fiscalReports        FiscalReport[]
+  collectionSchedules  CollectionSchedule[]
+  changeEvents         ChangeEvent[]
 
   @@map("municipalities")
 }
@@ -441,6 +447,7 @@ model ApiCatalogEntry {
   incidents           ApiIncident[]
   alerts              Alert[]
   sources             Source[]
+  collectionSchedules CollectionSchedule[]
 
   @@index([status])
   @@index([classification])
@@ -568,4 +575,98 @@ model AuditLog {
   @@index([userId, createdAt])
   @@index([action, createdAt])
   @@map("audit_logs")
+}
+
+/// Relatório fiscal do SICONFI (Tesouro): RREO bimestral, RGF quadrimestral,
+/// DCA anual. Uma linha por município/tipo/exercício/período/poder; re-coleta
+/// atualiza as entradas e gera ChangeEvent quando valor muda.
+model FiscalReport {
+  id             String   @id @default(uuid())
+  municipalityId String
+  type           String   // RREO, RGF, DCA
+  year           Int
+  period         Int?     // bimestre/quadrimestre; null na DCA anual
+  power          String?  // E, L, J... (RGF); null nos demais
+  sourceUrl      String?
+  rawData        Json?
+  collectedAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  municipality   Municipality  @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  entries        FiscalEntry[]
+
+  @@unique([municipalityId, type, year, period, power])
+  @@index([municipalityId, type, year])
+  @@map("fiscal_reports")
+}
+
+/// Linha de um relatório fiscal (conta/coluna/valor como publicado).
+model FiscalEntry {
+  id           String   @id @default(uuid())
+  reportId     String
+  annex        String?
+  accountCode  String?
+  account      String?
+  column       String?
+  label        String?
+  value        Decimal? @db.Decimal(18, 2)
+  rawData      Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  report       FiscalReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@unique([reportId, annex, accountCode, column])
+  @@index([reportId, accountCode])
+  @@map("fiscal_entries")
+}
+
+/// Agendamento recorrente por fonte: coleta municipal, health check de API,
+/// SICONFI ou IBGE. Claim atômico (claimToken/claimedAt) evita execução
+/// duplicada entre réplicas; nextRunAt é a fonte da verdade do vencimento.
+model CollectionSchedule {
+  id                String    @id @default(uuid())
+  kind              String    // collection, health_check, siconfi, ibge
+  municipalityId    String?
+  apiCatalogEntryId String?
+  intervalMinutes   Int
+  enabled           Boolean   @default(true)
+  params            Json?     // ex.: {year, months} ou {type, year, period, power}
+  lastRunAt         DateTime?
+  nextRunAt         DateTime
+  lastStatus        String?   // success, error, skipped
+  lastError         String?
+  claimToken        String?
+  claimedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  municipality      Municipality?    @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  apiCatalogEntry   ApiCatalogEntry? @relation(fields: [apiCatalogEntryId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextRunAt])
+  @@map("collection_schedules")
+}
+
+/// Mudança detectada em re-coleta: campo, valor antes/depois, fonte e data.
+/// Histórico nunca é sobrescrito — cada divergência vira um evento novo.
+/// Anomalia/mudança NÃO é classificação de irregularidade.
+model ChangeEvent {
+  id             String   @id @default(uuid())
+  municipalityId String?
+  entityType     String   // procurement, contract, fiscal_entry, payroll_entry
+  entityId       String?
+  externalId     String?
+  field          String
+  oldValue       Json?
+  newValue       Json?
+  source         String?
+  detectedAt     DateTime @default(now())
+
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+
+  @@index([municipalityId, detectedAt])
+  @@index([entityType, entityId])
+  @@map("change_events")
 }

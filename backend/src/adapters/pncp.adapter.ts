@@ -18,9 +18,20 @@ import {
  *
  *   Base: https://pncp.gov.br/api/consulta/v1
  *   GET /contratacoes/publicacao?dataInicial=YYYYMMDD&dataFinal=YYYYMMDD
- *       &uf=SE&municipioIbge=2805604&pagina=1&tamanhoPagina=50
+ *       &codigoModalidadeContratacao=6&codigoMunicipioIbge=2805604&pagina=1
  *   GET /contratos?dataInicial=YYYYMMDD&dataFinal=YYYYMMDD
- *       &uf=SE&municipioIbge=2805604&pagina=1&tamanhoPagina=50
+ *       &cnpjOrgao=13131982000100&pagina=1&tamanhoPagina=50
+ *
+ * VALIDADO AO VIVO em 2026-12-12 (Porto da Folha/SE, IBGE 2805604):
+ * - codigoModalidadeContratacao é OBRIGATÓRIO em /contratacoes/publicacao
+ *   (sem ele a API responde 403) — por isso varremos as modalidades 1-13.
+ * - O filtro de município é codigoMunicipioIbge (não municipioIbge).
+ * - /contratos IGNORA uf/municipioIbge e devolve o Brasil inteiro
+ *   (247.903 registros na validação): o filtro correto é cnpjOrgao, e ele
+ *   é obrigatório aqui — sem CNPJ do município não coletamos contratos.
+ * - Janela sem registros responde 204 (corpo vazio), não envelope vazio.
+ * - CNPJ real da Prefeitura de Porto da Folha: 13.131.982/0001-00
+ *   (71 contratos em 2026 com esse filtro).
  *
  * tamanhoPagina máximo documentado: 50. A resposta é um envelope
  * { data: [...], totalRegistros, totalPaginas, numeroPagina, ... }.
@@ -61,6 +72,7 @@ const defaultFetcher: PncpFetcher = async ({ url, params, correlationId, signal 
     correlationId,
     signal,
   });
+  if (response.status === 204 || !response.data.trim()) return null; // janela vazia
   return JSON.parse(response.data) as unknown;
 };
 
@@ -86,8 +98,9 @@ export class PncpAdapter implements PortalAdapter {
       ],
       rateLimit: { requestsPerSecond: 1, delayMs: 1000 },
       notes:
-        'API pública de consulta do PNCP, sem chave. Requer ibgeCode do município ' +
-        'para filtrar; sem ele, filtra só por UF (muito mais registros).',
+        'API pública de consulta do PNCP, sem chave, validada ao vivo em 2026-12-12. ' +
+        'Contratações exigem codigoModalidadeContratacao + codigoMunicipioIbge; ' +
+        'contratos exigem cnpjOrgao (uf/municipioIbge são ignorados pela API).',
     };
   }
 
@@ -95,17 +108,31 @@ export class PncpAdapter implements PortalAdapter {
     municipality: MunicipalityRef,
     options: CollectionOptions
   ): Promise<ProcurementData[]> {
+    if (!municipality.ibgeCode) {
+      throw new Error(
+        'PNCP: ibgeCode do município é obrigatório para coletar contratações ' +
+          '(sem codigoMunicipioIbge a coleta contaminaria o município com dados de outros entes).'
+      );
+    }
     const results: ProcurementData[] = [];
     for (const window of monthWindows(options.year, options.months)) {
-      const items = await this.fetchAllPages(
-        '/contratacoes/publicacao',
-        municipality,
-        window,
-        options
-      );
-      for (const item of items) {
-        const mapped = mapPncpProcurement(item, window);
-        if (mapped) results.push(mapped);
+      // codigoModalidadeContratacao é obrigatório (403 sem ele): varrer 1-13.
+      for (const modality of PNCP_MODALITIES) {
+        const items = await this.fetchAllPages(
+          '/contratacoes/publicacao',
+          {
+            dataInicial: window.dataInicial,
+            dataFinal: window.dataFinal,
+            codigoModalidadeContratacao: modality,
+            codigoMunicipioIbge: municipality.ibgeCode,
+          },
+          options
+        );
+        for (const item of items) {
+          if (!belongsToMunicipality(item, municipality)) continue; // anti-contaminação
+          const mapped = mapPncpProcurement(item, window);
+          if (mapped) results.push(mapped);
+        }
       }
     }
     return dedupeByExternalId(results);
@@ -115,10 +142,22 @@ export class PncpAdapter implements PortalAdapter {
     municipality: MunicipalityRef,
     options: CollectionOptions
   ): Promise<ContractData[]> {
+    const cnpjOrgao = digitsOnly(municipality.cnpj ?? undefined);
+    if (!cnpjOrgao) {
+      throw new Error(
+        'PNCP: cnpj do órgão/município é obrigatório para coletar contratos — ' +
+          '/contratos ignora uf/municipioIbge e retornaria contratos do Brasil inteiro.'
+      );
+    }
     const results: ContractData[] = [];
     for (const window of monthWindows(options.year, options.months)) {
-      const items = await this.fetchAllPages('/contratos', municipality, window, options);
+      const items = await this.fetchAllPages(
+        '/contratos',
+        { dataInicial: window.dataInicial, dataFinal: window.dataFinal, cnpjOrgao },
+        options
+      );
       for (const item of items) {
+        if (!belongsToMunicipality(item, municipality)) continue; // anti-contaminação
         const mapped = mapPncpContract(item);
         if (mapped) results.push(mapped);
       }
@@ -136,8 +175,7 @@ export class PncpAdapter implements PortalAdapter {
 
   private async fetchAllPages(
     path: string,
-    municipality: MunicipalityRef,
-    window: { dataInicial: string; dataFinal: string },
+    baseParams: Record<string, string | number>,
     options: CollectionOptions
   ): Promise<Array<Record<string, unknown>>> {
     const items: Array<Record<string, unknown>> = [];
@@ -147,18 +185,12 @@ export class PncpAdapter implements PortalAdapter {
     while (page <= totalPages && page <= MAX_PAGES) {
       const payload = await this.fetcher({
         url: `${PNCP_BASE_URL}${path}`,
-        params: {
-          dataInicial: window.dataInicial,
-          dataFinal: window.dataFinal,
-          uf: municipality.state || undefined,
-          municipioIbge: municipality.ibgeCode || undefined,
-          pagina: page,
-          tamanhoPagina: PAGE_SIZE,
-        },
+        params: { ...baseParams, pagina: page, tamanhoPagina: PAGE_SIZE },
         correlationId: options.correlationId,
         signal: options.signal,
       });
 
+      if (payload === null) break; // 204: janela sem registros
       const envelope = parseEnvelope(payload);
       items.push(...envelope.items);
       totalPages = envelope.totalPages;
@@ -168,13 +200,35 @@ export class PncpAdapter implements PortalAdapter {
 
     if (totalPages > MAX_PAGES) {
       console.warn(
-        `[PNCP_TRUNCATED] endpoint=${path} janela=${window.dataInicial}-${window.dataFinal} ` +
+        `[PNCP_TRUNCATED] endpoint=${path} params=${JSON.stringify(baseParams)} ` +
           `totalPaginas=${totalPages} limite=${MAX_PAGES} — refine a janela de coleta.`
       );
     }
 
     return items;
   }
+}
+
+/** Modalidades de contratação do PNCP (tabela de domínio), varridas 1-13. */
+export const PNCP_MODALITIES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+
+/**
+ * Anti-contaminação: só aceita registro cujo órgão/município bate com o
+ * município coletado (codigoIbge da unidade OU CNPJ do órgão). Registro sem
+ * nenhuma dessas chaves é descartado — melhor perder um registro duvidoso
+ * do que atribuir gasto de outro ente a este município.
+ */
+export function belongsToMunicipality(
+  item: Record<string, unknown>,
+  municipality: MunicipalityRef
+): boolean {
+  const itemIbge =
+    nestedStr(item, 'unidadeOrgao', 'codigoIbge') ?? str(item.codigoMunicipioIbge);
+  if (itemIbge && municipality.ibgeCode) return itemIbge === municipality.ibgeCode;
+  const itemCnpj = digitsOnly(nestedStr(item, 'orgaoEntidade', 'cnpj'));
+  const municipalityCnpj = digitsOnly(municipality.cnpj ?? undefined);
+  if (itemCnpj && municipalityCnpj) return itemCnpj === municipalityCnpj;
+  return false;
 }
 
 /** Janelas mensais [primeiro dia, último dia] no formato YYYYMMDD da API. */

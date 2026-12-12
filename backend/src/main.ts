@@ -4,9 +4,11 @@ import { env } from './config/env';
 import { prisma } from './database/prisma';
 import { closeRedis, getRedis } from './lib/redis';
 import { CollectionWorker } from './modules/collections/collection.worker';
+import { ScheduleWorker } from './modules/schedules/schedule.service';
 
 let app: FastifyInstance | null = null;
 let worker: CollectionWorker | null = null;
+let scheduleWorker: ScheduleWorker | null = null;
 
 async function bootstrap() {
   if (!env.databaseUrl) {
@@ -24,6 +26,9 @@ async function bootstrap() {
     app.log.info('Collection worker desabilitado (COLLECTION_WORKER_ENABLED=false)');
   }
 
+  scheduleWorker = new ScheduleWorker();
+  scheduleWorker.start();
+
   await app.listen({ port: env.port, host: env.host });
   app.log.info(`API ouvindo em http://${env.host}:${env.port}`);
 }
@@ -32,6 +37,7 @@ async function shutdown(signal: string) {
   app?.log.info(`${signal} recebido, encerrando...`);
   try {
     worker?.stop();
+    scheduleWorker?.stop();
     await app?.close();
     await prisma.$disconnect();
     await closeRedis();

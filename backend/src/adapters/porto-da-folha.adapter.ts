@@ -41,20 +41,29 @@ const MODALITY_CODE_MAP: Record<string, string> = {
   'RDC': 'RDC',
 };
 
+/**
+ * DESATIVADO para coleta em 2026-12-12: o robots.txt de
+ * portodafolha.se.gov.br traz `Disallow: /portal/` e bloqueia
+ * csv/xlsx/pdf — raspar /portal/licitacoes violaria o robots, regra
+ * inegociável do GovIntelligence. Licitações/contratos de Porto da Folha
+ * vêm do PNCP (validado ao vivo); folha entra por importação CSV/XLSX
+ * do arquivo público. O parser HTML fica preservado para referência e
+ * só volta a coletar se o robots/permissão do portal mudar.
+ */
 export class PortoDaFolhaAdapter implements PortalAdapter {
-  name = 'PortoDaFolhaAdapter';
+  name = 'PortoDaFolhaAdapter (scraping desativado: robots.txt)';
 
   canHandle(url: string): boolean {
     return url.includes('portodafolha.se.gov.br');
   }
 
   async discover(): Promise<PortalCapabilities> {
-    const probe = await diagnosePortal(`${BASE_URL}/licitacoes`);
+    const probe = await diagnosePortal('https://portodafolha.se.gov.br/robots.txt');
 
     return {
-      type: 'scraping_html',
+      type: 'scraping_html_desativado',
       hasApi: false,
-      hasScraping: true,
+      hasScraping: false,
       hasExport: true,
       exportFormats: ['html'],
       endpoints: [{ type: 'procurements', url: `${BASE_URL}/licitacoes` }],
@@ -68,52 +77,22 @@ export class PortoDaFolhaAdapter implements PortalAdapter {
         totalMs: probe.totalDurationMs,
         errorCode: probe.errorCode,
       },
-      notes: probe.reachable
-        ? `Portal HTML acessível. Resposta total em ${probe.totalDurationMs}ms.`
-        : `Portal inacessível: ${probe.errorCode} — ${probe.errorMessage}`,
+      notes:
+        'Scraping desativado: robots.txt do portal proíbe /portal/ (verificado ' +
+        '2026-12-12). Use PNCP para licitações/contratos e importação CSV/XLSX ' +
+        `para folha. Probe do robots.txt: ${probe.reachable ? 'acessível' : probe.errorCode}.`,
     };
   }
 
   async collectProcurements(
-    municipality: MunicipalityRef,
-    options: CollectionOptions
+    _municipality: MunicipalityRef,
+    _options: CollectionOptions
   ): Promise<ProcurementData[]> {
-    const results: ProcurementData[] = [];
-    const { year, months, correlationId } = options;
-
-    for (const month of months) {
-      const response = await portalHttp.get({
-        portal: PORTAL_NAME,
-        url: `${BASE_URL}/licitacoes`,
-        params: {
-          filtrar: 'buscar',
-          origem: 8,
-          ano: year,
-          mes: month,
-          modalidade: '',
-          situacao: '',
-          f: '',
-          lc: '',
-          palavra: '',
-        },
-        headers: { Referer: 'https://portodafolha.se.gov.br/' },
-        correlationId,
-        signal: options.signal,
-      });
-
-      const parsed = this.parseHtmlPage(response.data, year, month);
-
-      if (parsed.length === 0) {
-        console.warn(
-          `[PORTAL_EMPTY] portal=${PORTAL_NAME} endpoint=/licitacoes ano=${year} mes=${month} ` +
-            `status=${response.status} bytes=${Buffer.byteLength(response.data)} correlationId=${response.correlationId}`
-        );
-      }
-
-      results.push(...parsed);
-    }
-
-    return results;
+    // Não raspar: robots.txt proíbe /portal/. PNCP cobre licitações.
+    console.warn(
+      '[PORTO_DA_FOLHA] scraping desativado por robots.txt — coleta via PNCP.'
+    );
+    return [];
   }
 
   async collectContracts() {

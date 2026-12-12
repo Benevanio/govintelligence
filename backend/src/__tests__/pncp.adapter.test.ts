@@ -116,46 +116,47 @@ describe('monthWindows', () => {
 });
 
 describe('PncpAdapter (fetcher injetado, sem rede)', () => {
-  it('pagina, filtra por municipioIbge/uf e deduplica por externalId', async () => {
+  it('varre modalidades com codigoMunicipioIbge, pagina e deduplica', async () => {
     const calls: Array<{ url: string; params: Record<string, unknown> }> = [];
     const fetcher: PncpFetcher = async ({ url, params }) => {
       calls.push({ url, params });
+      if (params.codigoModalidadeContratacao !== 6) return null; // 204
       if (params.pagina === 1) {
         return { data: [contratacaoFixture], totalPaginas: 2, totalRegistros: 2 };
       }
-      // Segunda página repete o registro: deve deduplicar.
       return { data: [contratacaoFixture], totalPaginas: 2, totalRegistros: 2 };
     };
 
     const adapter = new PncpAdapter(fetcher);
     const result = await adapter.collectProcurements(
-      { city: 'Porto da Folha', state: 'SE', ibgeCode: '2805604' },
+      { city: 'Porto da Folha', state: 'SE', ibgeCode: '2805604', cnpj: '12345678000199' },
       { year: 2026, months: [3] }
     );
 
     expect(result).toHaveLength(1);
-    expect(calls).toHaveLength(2);
-    expect(calls[0].url).toBe('https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao');
-    expect(calls[0].params).toMatchObject({
+    const modalidade6 = calls.filter((c) => c.params.codigoModalidadeContratacao === 6);
+    expect(modalidade6).toHaveLength(2);
+    expect(modalidade6[0].url).toBe('https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao');
+    expect(modalidade6[0].params).toMatchObject({
       dataInicial: '20260301',
       dataFinal: '20260331',
-      uf: 'SE',
-      municipioIbge: '2805604',
+      codigoModalidadeContratacao: 6,
+      codigoMunicipioIbge: '2805604',
       pagina: 1,
       tamanhoPagina: 50,
     });
-    expect(calls[1].params.pagina).toBe(2);
   });
 
-  it('coleta contratos via /contratos e payments retorna vazio', async () => {
-    const fetcher: PncpFetcher = async ({ url }) => {
+  it('coleta contratos via /contratos com cnpjOrgao e payments retorna vazio', async () => {
+    const fetcher: PncpFetcher = async ({ url, params }) => {
       expect(url).toBe('https://pncp.gov.br/api/consulta/v1/contratos');
+      expect(params.cnpjOrgao).toBe('12345678000199');
       return { data: [contratoFixture], totalPaginas: 1, totalRegistros: 1 };
     };
 
     const adapter = new PncpAdapter(fetcher);
     const contracts = await adapter.collectContracts(
-      { city: 'Porto da Folha', state: 'SE', ibgeCode: '2805604' },
+      { city: 'Porto da Folha', state: 'SE', ibgeCode: '2805604', cnpj: '12.345.678/0001-99' },
       { year: 2026, months: [4] }
     );
 
