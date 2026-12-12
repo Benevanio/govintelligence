@@ -15,6 +15,7 @@ import {
 import { PageHeader, LoadingPage, EmptyState, Pagination } from '../components/ui';
 import { MunicipalityMap } from '../components/MunicipalityMap';
 import { useAuth } from '../auth/AuthContext';
+import { BRAZIL_STATES } from '../utils';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -99,7 +100,7 @@ export function Territorial() {
               disabled={syncMut.isPending}
               className="btn-primary flex items-center gap-2"
             >
-              <RefreshCw size={16} /> Sincronizar base IBGE
+              <RefreshCw size={16} /> Atualizar base IBGE
             </button>
           ) : undefined
         }
@@ -142,11 +143,11 @@ export function Territorial() {
           <Map size={18} /> Regiões e estados
         </h2>
         {regionList.length === 0 ? (
-          <EmptyState
-            icon={Map}
-            title="Base territorial ainda não sincronizada"
-            description="Nenhuma região/estado importado do IBGE ainda. Fonte não identificada no banco — sincronize a base oficial para navegar."
-          />
+          <p className="text-sm text-gray-500">
+            Carregando regiões e estados do IBGE… Se a fonte estiver
+            indisponível, escolha a UF abaixo: os municípios dela são
+            buscados automaticamente.
+          </p>
         ) : (
           <div className="space-y-3">
             {regionList.map((region: any) => (
@@ -193,6 +194,20 @@ export function Territorial() {
 
       <section className="card p-5" aria-label="Municípios">
         <div className="flex flex-wrap gap-3 items-center mb-4">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">UF</label>
+            <select
+              value={uf}
+              onChange={(e) => { setUf(e.target.value); setPage(1); }}
+              className="input w-24"
+              aria-label="UF"
+            >
+              <option value="">Todas</option>
+              {BRAZIL_STATES.map((state) => (
+                <option key={state} value={state}>{state}</option>
+              ))}
+            </select>
+          </div>
           <div className="relative">
             <Search size={16} className="absolute left-2 top-2.5 text-gray-400" />
             <input
@@ -211,14 +226,21 @@ export function Territorial() {
             Só não mapeados
           </label>
           <span className="text-sm text-gray-500">
-            {municipalities.data?.total ?? 0} municípios
+            {municipalities.isFetching
+              ? `Carregando municípios${uf ? ` de ${uf}` : ''} do IBGE…`
+              : `${municipalities.data?.total ?? 0} municípios`}
           </span>
+          {municipalities.data?.autoSync?.status === 'unavailable' && (
+            <span className="text-sm text-amber-600">
+              {municipalities.data.autoSync.reason}
+            </span>
+          )}
         </div>
         {items.length === 0 ? (
           <EmptyState
             icon={Search}
             title="Nenhum município encontrado"
-            description="Sem registro para o filtro. Se a base IBGE ainda não foi sincronizada, nenhum município é inventado aqui."
+            description="Sem registro para o filtro. Município nunca é inventado: sem resposta do IBGE, a lista fica vazia e declarada."
           />
         ) : (
           <ul className="divide-y">

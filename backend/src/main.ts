@@ -5,6 +5,7 @@ import { prisma } from './database/prisma';
 import { closeRedis, getRedis } from './lib/redis';
 import { CollectionWorker } from './modules/collections/collection.worker';
 import { ScheduleWorker } from './modules/schedules/schedule.service';
+import { bootTerritorialAutoSync } from './modules/territorial/auto-sync';
 
 let app: FastifyInstance | null = null;
 let worker: CollectionWorker | null = null;
@@ -31,6 +32,11 @@ async function bootstrap() {
 
   await app.listen({ port: env.port, host: env.host });
   app.log.info(`API ouvindo em http://${env.host}:${env.port}`);
+
+  // Municípios do IBGE entram sozinhos: base vazia sincroniza em segundo
+  // plano na primeira subida e fica agendada; selecionar uma UF também
+  // carrega aquela UF na hora (ver territorial/auto-sync.ts).
+  bootTerritorialAutoSync(app.log);
 }
 
 async function shutdown(signal: string) {

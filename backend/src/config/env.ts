@@ -95,6 +95,13 @@ export const env = {
   // 0 = não confiar (req.ip = socket). Produção com 1 proxy reverso: 1.
   trustProxyHops: int('TRUST_PROXY_HOPS', 1),
   dashboardCacheTtlSeconds: int('DASHBOARD_CACHE_TTL_SECONDS', 60),
+  territorial: {
+    // Municípios vêm do IBGE automaticamente: sync na primeira subida com
+    // a base vazia, ao selecionar uma UF ainda não carregada e agendamento
+    // semanal. TERRITORIAL_AUTO_SYNC=false desliga (só sync manual analyst+).
+    autoSync: bool('TERRITORIAL_AUTO_SYNC', true),
+    syncIntervalMinutes: int('TERRITORIAL_SYNC_INTERVAL_MINUTES', 7 * 24 * 60),
+  },
   osint: {
     // API oficial de busca (opcional). Sem chave, execução OSINT declara
     // indisponível; importação manual/CSV continua funcionando.

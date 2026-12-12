@@ -4,6 +4,11 @@ import { prisma } from '../../database/prisma';
 import { parsePagination, pageMeta } from '../../lib/pagination';
 import { tdb } from './db';
 import { syncTerritorialBase } from './ibge-territorial';
+import {
+  ensureMunicipalitiesForUf,
+  ensureTerritorialBase,
+  isValidUf,
+} from './auto-sync';
 import { recomputeCoverage } from './coverage';
 import { enqueueDiscovery, processDiscoveryQueue, buildDiscoveryQueries } from './discovery';
 import { importComarcas, parseComarcaRows, registerInstitution } from './comarcas';
@@ -24,6 +29,7 @@ import {
  */
 export async function territorialRoutes(app: FastifyInstance) {
   app.get('/overview', async (_req, reply) => {
+    const autoSync = await ensureTerritorialBase();
     const [
       regions, states, municipalities, institutions, sources, courts, districts,
       districtLinks, coverageByStatus, jobsPending, events,
@@ -44,6 +50,7 @@ export async function territorialRoutes(app: FastifyInstance) {
       where: { status: { not: 'not_mapped' } },
     });
     return reply.send({
+      autoSync,
       territorial: { regions, states, municipalities },
       institutions,
       sources,
@@ -64,6 +71,8 @@ export async function territorialRoutes(app: FastifyInstance) {
   });
 
   app.get('/regions', async (_req, reply) => {
+    // Carga automática: base vazia busca o IBGE na hora (sem login/cadastro).
+    await ensureTerritorialBase();
     const regions = await tdb.region.findMany({
       orderBy: { ibgeId: 'asc' },
       include: { states: { orderBy: { name: 'asc' } }, _count: { select: { municipalities: true } } },
@@ -72,6 +81,7 @@ export async function territorialRoutes(app: FastifyInstance) {
   });
 
   app.get('/states', async (req, reply) => {
+    await ensureTerritorialBase();
     const { region } = req.query as { region?: string };
     const states = await tdb.state.findMany({
       where: region ? { region: { sigla: region.toUpperCase() } } : {},
@@ -91,6 +101,17 @@ export async function territorialRoutes(app: FastifyInstance) {
 
   app.get('/municipalities', async (req, reply) => {
     const q = req.query as Record<string, string | undefined>;
+    // Selecionou a UF → municípios carregam sozinhos do IBGE se a UF ainda
+    // não estiver na base. Sem UF e base vazia → sincroniza a base inteira.
+    let autoSync;
+    if (q.uf) {
+      if (!isValidUf(q.uf)) {
+        return reply.status(400).send({ error: `UF inválida: ${q.uf}` });
+      }
+      autoSync = await ensureMunicipalitiesForUf(q.uf);
+    } else {
+      autoSync = await ensureTerritorialBase();
+    }
     const { page, limit, skip } = parsePagination(q, { limit: 50 });
     const where: Record<string, unknown> = {};
     if (q.uf) where.state = q.uf.toUpperCase();
@@ -119,6 +140,7 @@ export async function territorialRoutes(app: FastifyInstance) {
     const byMunicipality = new Map(coverageRows.map((c) => [String(c.municipalityId), c]));
     return reply.send({
       ...pageMeta(total, page, limit),
+      autoSync,
       items: items.map((m) => {
         const c = byMunicipality.get(m.id);
         return {
