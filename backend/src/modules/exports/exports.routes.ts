@@ -19,10 +19,11 @@ export async function exportsRoutes(app: FastifyInstance) {
         suppliers: { include: { supplier: { select: { name: true, document: true } } } },
       },
       orderBy: { publicationDate: 'desc' },
+      take: 10_000, // teto declarado de exportação (Fase 6)
     });
 
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Observatório de Gastos Públicos';
+    workbook.creator = 'GovIntelligence';
     workbook.created = new Date();
 
     const sheet = workbook.addWorksheet('Licitações');
@@ -83,7 +84,7 @@ export async function exportsRoutes(app: FastifyInstance) {
     disclaimerSheet.getCell('A5').value =
       'Recomenda-se análise documental detalhada por profissional habilitado antes de qualquer conclusão.';
     disclaimerSheet.getCell('A7').value = `Gerado em: ${new Date().toLocaleString('pt-BR')}`;
-    disclaimerSheet.getCell('A8').value = 'Sistema: Observatório de Gastos Públicos';
+    disclaimerSheet.getCell('A8').value = 'Sistema: GovIntelligence';
     disclaimerSheet.columns = [{ width: 100 }];
 
     const buffer = await workbook.xlsx.writeBuffer();
@@ -107,6 +108,7 @@ export async function exportsRoutes(app: FastifyInstance) {
         suppliers: { include: { supplier: { select: { name: true } } } },
       },
       orderBy: { publicationDate: 'desc' },
+      take: 10_000, // teto declarado de exportação (Fase 6)
     });
 
     const headers = [
@@ -243,7 +245,7 @@ export async function exportsRoutes(app: FastifyInstance) {
     doc.fontSize(14).fillColor('#1e3a5f').text('3. METODOLOGIA');
     doc.moveDown(0.5);
     doc.fontSize(10).fillColor('#333').text(
-      'Os indicadores foram gerados automaticamente pelo sistema Observatório de Gastos Públicos ' +
+      'Os indicadores foram gerados automaticamente pelo sistema GovIntelligence ' +
       'a partir de análise dos dados públicos disponibilizados pelo Portal da Transparência do município. ' +
       'As regras utilizadas incluem:\n\n' +
       '• Concentração de fornecedores: identifica fornecedores com participação superior a 25% do valor contratado\n' +
@@ -274,6 +276,7 @@ export async function exportsRoutes(app: FastifyInstance) {
     const contracts = await prisma.contract.findMany({
       where: { ...(municipalityId && { municipalityId }), supplierId: { not: null } },
       include: { supplier: true, municipality: { select: { city: true, state: true } } },
+      take: 10_000, // teto declarado de exportação (Fase 6)
     });
 
     const workbook = new ExcelJS.Workbook();

@@ -1,26 +1,27 @@
 import axios from 'axios';
 
+/**
+ * Sessão por cookie httpOnly (Fase 6): nenhum token em localStorage.
+ * Escrita envia X-CSRF-Token lido do cookie gov_csrf (double-submit).
+ */
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
   timeout: 30_000,
+  withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 });
 
-const TOKEN_KEY = 'govintelligence.token';
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-export function clearToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
+function csrfToken(): string | null {
+  const match = document.cookie.match(/(?:^|;\s*)gov_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 api.interceptors.request.use((config) => {
-  const token = getToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const method = (config.method ?? 'get').toLowerCase();
+  if (!['get', 'head', 'options'].includes(method)) {
+    const token = csrfToken();
+    if (token) config.headers['X-CSRF-Token'] = token;
+  }
   return config;
 });
 

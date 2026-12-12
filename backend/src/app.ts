@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
@@ -39,9 +39,25 @@ export interface BuildAppOptions {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: options.logger === false ? false : { level: env.logLevel },
+    // Logs JSON (pino) com request-id em toda linha; segredos redigidos.
+    logger:
+      options.logger === false
+        ? false
+        : {
+            level: env.logLevel,
+            redact: {
+              paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+              censor: '[redacted]',
+            },
+          },
+    genReqId: (req) => {
+      const inbound = req.headers['x-request-id'];
+      return typeof inbound === 'string' && /^[A-Za-z0-9-]{8,128}$/.test(inbound)
+        ? inbound
+        : randomUUID();
+    },
     maxParamLength: 200,
-    trustProxy: true,
+    trustProxy: env.trustProxyHops > 0 ? env.trustProxyHops : false,
   });
 
   const authSecret =

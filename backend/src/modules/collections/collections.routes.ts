@@ -46,7 +46,10 @@ export async function collectionsRoutes(app: FastifyInstance) {
   app.get('/', async (req, reply) => {
     const { municipalityId, status, page = '1', limit = '20' } = req.query as Record<string, string>;
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    // Teto de paginação (Fase 6): limit máximo 200, page mínimo 1.
+    const pageNum = Math.max(1, parseInt(page) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
 
     const [items, total] = await Promise.all([
       prisma.collection.findMany({
@@ -60,7 +63,7 @@ export async function collectionsRoutes(app: FastifyInstance) {
         },
         orderBy: { createdAt: 'desc' },
         skip,
-        take: parseInt(limit),
+        take: limitNum,
       }),
       prisma.collection.count({
         where: {
@@ -70,7 +73,7 @@ export async function collectionsRoutes(app: FastifyInstance) {
       }),
     ]);
 
-    return reply.send({ items, total, page: parseInt(page), pages: Math.ceil(total / parseInt(limit)) });
+    return reply.send({ items, total, page: pageNum, limit: limitNum, pages: Math.ceil(total / limitNum) });
   });
 
   app.get('/:id', async (req, reply) => {

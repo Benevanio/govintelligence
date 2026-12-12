@@ -1,9 +1,12 @@
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
 import { randomUUID } from 'crypto';
-import http from 'http';
-import https from 'https';
 import { env } from '../../config/env';
 import { getRedis, redisAvailable } from '../redis';
+import {
+  SsrfBlockedError,
+  assertPublicHttpUrl,
+  createSafeAgents,
+} from '../security/ssrf-guard';
 import { HostLimiter, sleep } from './concurrency';
 import { portalMetrics } from './portal-metrics';
 import {
@@ -25,7 +28,10 @@ export interface PortalRequestOptions {
   cacheTtlSeconds?: number;
   signal?: AbortSignal;
   correlationId?: string;
-  /** Limite de redirects (health checks usam 0 para não seguir para destino não validado). */
+  /**
+   * Limite de redirects seguidos manualmente, cada salto validado pela
+   * guarda anti-SSRF + lookup pinado (Fase 6). Health checks usam 0.
+   */
   maxRedirects?: number;
 }
 
@@ -56,12 +62,17 @@ export class PortalHttpClient {
   constructor() {
     this.limiter = new HostLimiter(env.portal.maxConcurrency, env.portal.minIntervalMs);
 
-    const agentOpts = { keepAlive: true, timeout: env.portal.connectTimeoutMs };
+    // Lookup pinado: a conexão só vai para IP público validado no ato de
+    // conectar (mitigação TOCTOU/rebinding), Host/SNI preservados.
+    const { httpAgent, httpsAgent } = createSafeAgents({
+      keepAlive: true,
+      timeout: env.portal.connectTimeoutMs,
+    });
 
     this.axios = axios.create({
-      httpAgent: new http.Agent(agentOpts),
-      httpsAgent: new https.Agent(agentOpts),
-      maxRedirects: 5,
+      httpAgent,
+      httpsAgent,
+      maxRedirects: 0, // redirects são manuais e validados um a um
       maxContentLength: env.portal.maxResponseBytes,
       maxBodyLength: env.portal.maxResponseBytes,
       decompress: true,
@@ -117,24 +128,13 @@ export class PortalHttpClient {
       const start = performance.now();
 
       try {
-        const response = await this.limiter.run(host, () =>
-          this.axios.request({
-            url: options.url,
-            method: options.method ?? 'GET',
-            params: options.params,
-            data: options.data,
-            timeout: timeoutMs,
-            maxRedirects: options.maxRedirects ?? 5,
-            signal: options.signal,
-            headers: {
-              'User-Agent': env.portal.userAgent,
-              Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
-              'Accept-Language': 'pt-BR,pt;q=0.9',
-              'X-Correlation-Id': correlationId,
-              ...options.headers,
-            },
-          })
-        );
+        const response = await this.requestFollowingRedirects(options, {
+          host,
+          endpoint,
+          timeoutMs,
+          correlationId,
+          attempt,
+        });
 
         const durationMs = performance.now() - start;
         const sizeBytes = responseSize(response);
@@ -201,7 +201,7 @@ export class PortalHttpClient {
           attempts: attempt,
           fromCache: false,
           correlationId,
-          finalUrl: finalUrlOf(response) ?? options.url,
+          finalUrl: (response as AxiosResponse & { __finalUrl?: string }).__finalUrl ?? finalUrlOf(response) ?? options.url,
         };
       } catch (err) {
         const durationMs = performance.now() - start;
@@ -245,6 +245,81 @@ export class PortalHttpClient {
         correlationId,
       })
     );
+  }
+
+
+  /**
+   * Um salto por vez: valida a URL (anti-SSRF), requisita sem seguir
+   * redirect automaticamente e, se for 3xx com Location, valida o próximo
+   * destino antes de buscá-lo. Destino privado em qualquer salto bloqueia.
+   */
+  private async requestFollowingRedirects(
+    options: PortalRequestOptions,
+    ctx: { host: string; endpoint: string; timeoutMs: number; correlationId: string; attempt: number }
+  ): Promise<AxiosResponse> {
+    const maxRedirects = options.maxRedirects ?? 5;
+    let currentUrl = withParams(options.url, options.params);
+    let method: 'GET' | 'POST' = options.method ?? 'GET';
+    let data: unknown = options.data;
+
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+      let validated: URL;
+      try {
+        validated = await assertPublicHttpUrl(currentUrl);
+      } catch (err) {
+        if (err instanceof SsrfBlockedError) {
+          throw new PortalError({
+            code: 'SSRF_BLOCKED',
+            message: err.message,
+            portal: options.portal,
+            endpoint: ctx.endpoint,
+            durationMs: 0,
+            attempt: ctx.attempt,
+            correlationId: ctx.correlationId,
+            cause: err,
+          });
+        }
+        throw err;
+      }
+
+      const response = await this.limiter.run(validated.host, () =>
+        this.axios.request({
+          url: validated.toString(),
+          method,
+          data,
+          timeout: ctx.timeoutMs,
+          maxRedirects: 0,
+          signal: options.signal,
+          headers: {
+            'User-Agent': env.portal.userAgent,
+            Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'pt-BR,pt;q=0.9',
+            'X-Correlation-Id': ctx.correlationId,
+            ...options.headers,
+          },
+        })
+      );
+      (response as AxiosResponse & { __finalUrl?: string }).__finalUrl = validated.toString();
+
+      const location = response.headers?.location as string | undefined;
+      const isRedirect = response.status >= 300 && response.status < 400 && !!location;
+      if (!isRedirect || hop === maxRedirects) return response;
+
+      currentUrl = new URL(location, validated).toString();
+      if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
+        method = 'GET';
+        data = undefined;
+      }
+    }
+    throw new PortalError({
+      code: 'INVALID_RESPONSE',
+      message: `Excesso de redirects (>${maxRedirects})`,
+      portal: options.portal,
+      endpoint: ctx.endpoint,
+      durationMs: 0,
+      attempt: ctx.attempt,
+      correlationId: ctx.correlationId,
+    });
   }
 
   private async backoff(host: string, attempt: number, retryAfterMs?: number): Promise<void> {
@@ -363,3 +438,16 @@ function logError(err: PortalError, bytes?: number): void {
 }
 
 export const portalHttp = new PortalHttpClient();
+
+
+function withParams(
+  url: string,
+  params?: Record<string, string | number | undefined>
+): string {
+  if (!params) return url;
+  const parsed = new URL(url);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) parsed.searchParams.set(key, String(value));
+  }
+  return parsed.toString();
+}

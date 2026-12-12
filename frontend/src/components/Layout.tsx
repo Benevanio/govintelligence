@@ -76,8 +76,8 @@ export function Layout() {
             <BarChart3 size={16} className="text-white" />
           </div>
           <div>
-            <div className="text-sm font-bold text-brand-800 dark:text-brand-300 leading-tight">Observatório</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400 leading-tight">Gastos Públicos</div>
+            <div className="text-sm font-bold text-brand-800 dark:text-brand-300 leading-tight">GovIntelligence</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400 leading-tight">transparência com fonte</div>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="ml-auto lg:hidden">
             <X size={18} className="text-gray-400" />

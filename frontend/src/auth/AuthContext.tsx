@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, clearToken, getToken, setToken } from '../services/api';
+import { api } from '../services/api';
 
 export type Role = 'admin' | 'analyst' | 'viewer';
 
@@ -25,23 +25,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!getToken()) {
-      setLoading(false);
-      return;
-    }
+    // Sessão vive no cookie httpOnly: pergunta ao servidor quem sou.
     api
       .get('/auth/me')
       .then((r) => setUser(r.data.user))
-      .catch(() => {
-        clearToken();
-        setUser(null);
-      })
+      .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const { data } = await api.post('/auth/login', { email, password });
-    setToken(data.token);
     setUser(data.user);
     return data.user as AuthUser;
   }, []);
@@ -50,7 +43,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.post('/auth/logout');
     } finally {
-      clearToken();
       setUser(null);
     }
   }, []);

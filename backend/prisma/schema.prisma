@@ -42,6 +42,7 @@ model Municipality {
   aiAnalyses           AiAnalysis[]
   reports              Report[]
 
+  @@index([enabled, state, city])
   @@map("municipalities")
 }
 
@@ -64,6 +65,7 @@ model Source {
   apiCatalogEntry ApiCatalogEntry? @relation(fields: [apiCatalogEntryId], references: [id])
 
   @@index([apiCatalogEntryId])
+  @@index([municipalityId, createdAt])
   @@map("sources")
 }
 
@@ -96,6 +98,10 @@ model Procurement {
   suppliers         ProcurementSupplier[]
 
   @@unique([municipalityId, externalId])
+  @@index([municipalityId, publicationDate])
+  @@index([municipalityId, status])
+  @@index([municipalityId, year, month])
+  @@index([collectionMethod, publicationDate])
   @@map("procurements")
 }
 
@@ -112,6 +118,7 @@ model Supplier {
   contracts      Contract[]
   payments       Payment[]
 
+  @@index([name])
   @@map("suppliers")
 }
 
@@ -125,6 +132,7 @@ model ProcurementSupplier {
   supplier      Supplier    @relation(fields: [supplierId], references: [id], onDelete: Cascade)
 
   @@id([procurementId, supplierId])
+  @@index([supplierId])
   @@map("procurement_suppliers")
 }
 
@@ -157,6 +165,11 @@ model Contract {
   payments       Payment[]
 
   @@unique([municipalityId, externalId])
+  @@index([municipalityId, startDate])
+  @@index([municipalityId, status])
+  @@index([supplierId, startDate])
+  @@index([procurementId])
+  @@index([collectionMethod, startDate])
   @@map("contracts")
 }
 
@@ -173,6 +186,7 @@ model ContractAmendment {
 
   contract       Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
+  @@index([contractId, date])
   @@map("contract_amendments")
 }
 
@@ -199,6 +213,9 @@ model Payment {
   contract       Contract?    @relation(fields: [contractId], references: [id])
 
   @@unique([municipalityId, externalId])
+  @@index([municipalityId, paymentDate])
+  @@index([supplierId, paymentDate])
+  @@index([contractId, paymentDate])
   @@map("payments")
 }
 
@@ -214,6 +231,7 @@ model Expense {
 
   municipality   Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
 
+  @@index([municipalityId, date])
   @@map("expenses")
 }
 
@@ -236,6 +254,7 @@ model DataImport {
 
   municipality   Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
 
+  @@index([municipalityId, importedAt])
   @@map("data_imports")
 }
 
@@ -255,6 +274,8 @@ model AnalysisFinding {
 
   municipality   Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
 
+  @@index([municipalityId, dismissed, createdAt])
+  @@index([municipalityId, severity])
   @@map("analysis_findings")
 }
 
@@ -279,6 +300,8 @@ model Collection {
 
   municipality   Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
 
+  @@index([status, createdAt])
+  @@index([municipalityId, createdAt])
   @@map("collections")
 }
 
@@ -292,6 +315,7 @@ model CollectionLog {
 
   collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
 
+  @@index([collectionId, createdAt])
   @@map("collection_logs")
 }
 
@@ -305,6 +329,8 @@ model SystemLog {
   ip        String?
   createdAt DateTime @default(now())
 
+  @@index([level, createdAt])
+  @@index([action, createdAt])
   @@map("system_logs")
 }
 
@@ -496,6 +522,7 @@ model ApiIncident {
   alerts            Alert[]
 
   @@index([apiCatalogEntryId, status])
+  @@index([status, openedAt])
   @@map("api_incidents")
 }
 
@@ -524,6 +551,7 @@ model Alert {
 
   @@index([status, createdAt])
   @@index([entityType, entityId, status])
+  @@index([municipalityId, status, createdAt])
   @@map("alerts")
 }
 
@@ -678,6 +706,7 @@ model ChangeEvent {
 
   @@index([municipalityId, detectedAt])
   @@index([entityType, entityId])
+  @@index([detectedAt])
   @@map("change_events")
 }
 
@@ -729,6 +758,7 @@ model DiscoveredDocument {
 
   @@index([validationStatus, discoveredAt])
   @@index([municipalityId])
+  @@index([discoveredAt])
   @@map("discovered_documents")
 }
 
@@ -772,6 +802,7 @@ model EntityLink {
   @@unique([fromType, fromId, toType, toId, relation])
   @@index([fromType, fromId])
   @@index([toType, toId])
+  @@index([createdAt])
   @@map("entity_links")
 }
 

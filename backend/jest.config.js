@@ -9,4 +9,6 @@ module.exports = {
   collectCoverageFrom: ['src/**/*.ts', '!src/**/*.d.ts', '!src/main.ts', '!src/database/seed.ts'],
   coverageDirectory: 'coverage',
   verbose: true,
+  // scrypt N=131072 (auth) é lento de propósito; sandbox/CI precisam de folga.
+  testTimeout: 30_000,
 };

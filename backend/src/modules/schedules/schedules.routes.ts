@@ -18,6 +18,7 @@ export async function schedulesRoutes(app: FastifyInstance) {
   app.get('/', async (_req, reply) => {
     const items = await prisma.collectionSchedule.findMany({
       orderBy: { nextRunAt: 'asc' },
+      take: 500, // teto de listagem (Fase 6)
       include: {
         municipality: { select: { city: true, state: true } },
         apiCatalogEntry: { select: { slug: true, name: true, status: true } },

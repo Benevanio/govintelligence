@@ -201,3 +201,25 @@ até a fonte; anomalia nunca é rotulada como corrupção/fraude.
   conteúdo externo tratado como dado, nunca como instrução.
 - **Segurança**: auth/RBAC por módulo, rate limiting, anti-SSRF, secrets
   fora do repositório, auditoria de ações de escrita.
+
+## Status final por achado (Fase 6 — Produção, 2026-12-12)
+
+Renomeação: o sistema passa a se chamar **GovIntelligence** (UI, título,
+pacotes, docs, compose); `observatorio-gastos-publicos` é o nome
+histórico de origem. Migrations e nomes internos de tabelas não foram
+renomeados (sem benefício, com risco).
+
+| # | Achado | Status final |
+| --- | --- | --- |
+| 1 | Sem autenticação/autorização | **Resolvido** (Fase 1) + Fase 6: sessão do frontend em cookie httpOnly + CSRF double-submit (HMAC da sessão); Bearer mantido p/ API; token fora do localStorage. |
+| 2 | SSRF no probe / TOCTOU / redirects | **Resolvido**: lookup DNS pinado no momento da conexão (validar = conectar, Host/SNI preservados) no cliente de coleta, diagnóstico TCP/TLS e fetch OSINT; redirects seguidos manualmente e validados salto a salto; health check segue sem redirect. URLs de IA/webhook são configuração do operador (env), não entrada de usuário. |
+| 3 | Seed fictício em produção | **Resolvido** (fundação); compose de produção força `SEED_SAMPLE_DATA=false`. |
+| 4 | Build quebrado (módulo logs) | **Resolvido**; CI roda jest + tsc + build frontend + `prisma validate`. |
+| 5 | Segredos padrão / CORS / headers | **Resolvido** + Fase 6: CSP (API fechada, SPA própria), HSTS sob HTTPS/produção, compose de produção sem portas internas e Redis com senha. |
+| 6 | Sem rate limiting | **Resolvido**: contador compartilhado no Redis (Lua atômico), fallback memória declarado (`X-RateLimit-Mode`, `/metrics`). |
+| — | Performance | Índices das consultas quentes (migration Fase 6), teto de paginação (200; exportação 10.000 declarada), cache do dashboard overview com TTL declarado (Redis/memória), rotas lazy no frontend. |
+| — | Observabilidade | Logs JSON com request-id e redação de segredos, `GET /metrics` Prometheus só admin, readiness real banco/Redis, alerta de degradação reusando `Alert` (deduplicado, resolvido na recuperação). |
+| — | Backup/recuperação | `scripts/backup.sh`/`restore.sh` via Compose (pg_dump -Fc, checksum, retenção configurável) + runbook. **Não executados no sandbox** (sem Docker) — testar restore é item de subida. |
+| — | Deploy | `docker-compose.prod.yml` (sem portas internas, restart, healthchecks, volumes nomeados, backend/frontend não-root), `.env.example` completo, exemplos Caddy/Nginx HTTPS, CI sem segredos. |
+| — | Governança/licença | `LICENSE` MIT criada; docs de operação (`docs/OPERACAO.md`). |
+| — | Débitos restantes honestos | (1) Migration de índices e `prisma generate/validate` não executados no sandbox (rede/CDN) — rodam no entrypoint/CI. (2) Backup/restore e compose de produção não executados sem Docker. (3) Prints do README pendentes (Chromium headless bloqueado no sandbox; instruções em `docs/screenshots/`). (4) Fila de coleta segue polling no Postgres (funciona no volume atual; Bull não é a fila principal). (5) Extração de texto de PDF segue não implementada (hash/metadados apenas, declarado). (6) E-mail/Telegram de alertas seguem não configurados (webhook é o canal real). |

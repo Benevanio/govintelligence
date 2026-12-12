@@ -12,7 +12,10 @@ export async function contractsRoutes(app: FastifyInstance) {
       limit = '20',
     } = req.query as Record<string, string>;
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    // Teto de paginação (Fase 6): limit máximo 200, page mínimo 1.
+    const pageNum = Math.max(1, parseInt(page) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
 
     const where = {
       ...(municipalityId && { municipalityId }),
@@ -38,7 +41,7 @@ export async function contractsRoutes(app: FastifyInstance) {
         },
         orderBy: { startDate: 'desc' },
         skip,
-        take: parseInt(limit),
+        take: limitNum,
       }),
       prisma.contract.count({ where }),
     ]);
@@ -56,9 +59,9 @@ export async function contractsRoutes(app: FastifyInstance) {
     return reply.send({
       items: itemsWithStats,
       total,
-      page: parseInt(page),
-      limit: parseInt(limit),
-      pages: Math.ceil(total / parseInt(limit)),
+      page: pageNum,
+      limit: limitNum,
+      pages: Math.ceil(total / limitNum),
     });
   });
 

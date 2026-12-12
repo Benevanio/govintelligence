@@ -1,0 +1,16 @@
+# GovIntelligence atrás do Caddy (HTTPS automático via Let's Encrypt).
+# Troque o domínio, aponte o DNS p/ este servidor e rode: caddy run
+# O frontend do compose de produção escuta só em 127.0.0.1:8080.
+govintelligence.exemplo.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8080
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	log {
+		output file /var/log/caddy/govintelligence.log
+	}
+}

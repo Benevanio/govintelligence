@@ -3,7 +3,7 @@ import net from 'net';
 import tls from 'tls';
 import { env } from '../../config/env';
 import { portalHttp } from './portal-http-client';
-import { assertPublicHttpUrl, SsrfBlockedError } from '../security/ssrf-guard';
+import { assertPublicHttpUrl, createPinnedLookup, SsrfBlockedError } from '../security/ssrf-guard';
 import { PortalError, PortalErrorCode, codeFromNetworkError } from './portal-error';
 
 export interface PhaseResult {
@@ -184,7 +184,8 @@ function measureTcp(hostname: string, port: number): Promise<PhaseResult> {
       })
     );
 
-    socket.connect(port, hostname);
+    // Lookup pinado: conecta só no IP público validado (anti-rebinding).
+    socket.connect({ port, host: hostname, lookup: createPinnedLookup() } as net.NetConnectOpts);
   });
 }
 
@@ -195,7 +196,7 @@ function measureTls(hostname: string, port: number): Promise<PhaseResult> {
     let settled = false;
 
     const socket = tls.connect(
-      { host: hostname, port, servername: hostname, timeout: env.portal.connectTimeoutMs },
+      { host: hostname, port, servername: hostname, lookup: createPinnedLookup(), timeout: env.portal.connectTimeoutMs } as tls.ConnectionOptions,
       () => {
         if (settled) return;
         settled = true;
@@ -236,6 +237,7 @@ async function measureHttp(url: string): Promise<PhaseResult> {
       portal: 'diagnostics',
       url,
       maxRetries: 0,
+      maxRedirects: 0,
       cacheTtlSeconds: 0,
     });
 

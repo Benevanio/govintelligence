@@ -1,5 +1,7 @@
 import { FastifyInstance } from 'fastify';
+import { env } from '../../config/env';
 import { prisma } from '../../database/prisma';
+import { dashboardCache } from '../../lib/cache';
 import { parseDashboardFilters, perCapita, prioritizeAlerts } from './dashboard';
 
 /**
@@ -19,6 +21,28 @@ export async function dashboardRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: 'VALIDATION_ERROR', message: (err as Error).message });
     }
 
+    // Cache com TTL declarado (DASHBOARD_CACHE_TTL_SECONDS, padrão 60s):
+    // Redis quando disponível, senão memória — modo no header.
+    const cacheKey = `dashboard:overview:${JSON.stringify({
+      state: f.state ?? null,
+      municipalityId: f.municipalityId ?? null,
+      from: f.from?.toISOString() ?? null,
+      to: f.to?.toISOString() ?? null,
+      source: f.source ?? null,
+      severity: f.severity ?? null,
+    })}`;
+    const ttl = env.dashboardCacheTtlSeconds;
+    if (ttl > 0) {
+      const hit = await dashboardCache.get<Record<string, unknown>>(cacheKey);
+      if (hit) {
+        return reply
+          .header('X-Cache', 'HIT')
+          .header('X-Cache-Mode', dashboardCache.mode())
+          .header('X-Cache-Ttl-Seconds', String(ttl))
+          .send(hit);
+      }
+    }
+
     const municipalityWhere = {
       enabled: true,
       ...(f.state && { state: f.state }),
@@ -33,6 +57,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
         _count: { select: { contracts: true, procurements: true, findings: true } },
       },
       orderBy: [{ state: 'asc' }, { city: 'asc' }],
+      take: 6000, // teto declarado: total de municípios do Brasil (~5.570)
     });
     const municipalityIds = municipalities.map((m) => m.id);
     const inScope = { municipalityId: { in: municipalityIds } };
@@ -131,7 +156,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const hasData =
       contractsAgg._count > 0 || procurementsCount > 0 || paymentsAgg._count > 0;
 
-    return reply.send({
+    const body = {
       generatedAt: new Date().toISOString(),
       filters: {
         state: f.state ?? null,
@@ -165,6 +190,12 @@ export async function dashboardRoutes(app: FastifyInstance) {
       openAlertsCount: openAlerts.length,
       recentDocuments,
       recentChanges,
-    });
+    };
+    if (ttl > 0) await dashboardCache.set(cacheKey, body, ttl);
+    return reply
+      .header('X-Cache', ttl > 0 ? 'MISS' : 'DISABLED')
+      .header('X-Cache-Mode', dashboardCache.mode())
+      .header('X-Cache-Ttl-Seconds', String(ttl))
+      .send(body);
   });
 }

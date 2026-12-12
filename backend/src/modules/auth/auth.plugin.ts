@@ -1,6 +1,15 @@
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { RateLimiter } from '../../lib/security/rate-limit';
+import { env } from '../../config/env';
+import { metrics } from '../../lib/metrics';
+import { getRedis, redisAvailable } from '../../lib/redis';
+import {
+  CSRF_HEADER,
+  SESSION_COOKIE,
+  csrfMatches,
+  parseCookies,
+} from '../../lib/security/cookies';
+import { SharedRateLimiter } from '../../lib/security/rate-limit';
 import { canAccess, requiredAccess } from './rbac';
 import { hashToken, verifyToken } from './token';
 import type { AuthenticatedUser, AuthStore } from './auth.types';
@@ -21,6 +30,8 @@ export interface AuthPluginOptions {
 declare module 'fastify' {
   interface FastifyRequest {
     authUser?: AuthenticatedUser;
+    authVia?: 'bearer' | 'cookie';
+    rateLimitMode?: string;
   }
 }
 
@@ -30,12 +41,23 @@ function bearerToken(req: FastifyRequest): string | null {
   return header.slice('Bearer '.length).trim() || null;
 }
 
+/** Bearer (API) tem precedência; cookie httpOnly é o caminho do frontend. */
+function requestToken(req: FastifyRequest): { token: string; via: 'bearer' | 'cookie' } | null {
+  const bearer = bearerToken(req);
+  if (bearer) return { token: bearer, via: 'bearer' };
+  const cookie = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+  if (cookie) return { token: cookie, via: 'cookie' };
+  return null;
+}
+
 async function authenticate(
   req: FastifyRequest,
   options: AuthPluginOptions
 ): Promise<AuthenticatedUser | null> {
-  const token = bearerToken(req);
-  if (!token) return null;
+  const presented = requestToken(req);
+  if (!presented) return null;
+  const { token } = presented;
+  req.authVia = presented.via;
   const claims = verifyToken(token, options.secret);
   if (!claims) return null;
   const session = await options.store.findSession(claims.sid);
@@ -69,7 +91,11 @@ function sendRateLimited(reply: FastifyReply, retryAfterSeconds: number, limit: 
 }
 
 export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOptions) => {
-  const limiter = new RateLimiter();
+  // Contador compartilhado via Redis quando disponível; fallback memória
+  // declarado no header X-RateLimit-Mode (Fase 6).
+  const limiter = new SharedRateLimiter(() =>
+    redisAvailable() ? (getRedis() as never) : null
+  );
   const pruneTimer = setInterval(() => limiter.prune(), 60_000);
   pruneTimer.unref?.();
   app.addHook('onClose', async () => clearInterval(pruneTimer));
@@ -80,15 +106,22 @@ export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOpt
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Cross-Origin-Resource-Policy', 'same-site');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    // API só devolve JSON: CSP fechada. HSTS só faz sentido sob HTTPS
+    // (produção atrás do proxy TLS ou X-Forwarded-Proto: https).
+    reply.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    if (env.isProduction || req.headers['x-forwarded-proto'] === 'https') {
+      reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    reply.header('X-Request-Id', req.id);
 
     const path = req.url.split('?')[0];
-    if (!path.startsWith('/api/') && !path.startsWith('/health')) return;
+    if (!path.startsWith('/api/') && !path.startsWith('/health') && path !== '/metrics') return;
 
     const isLogin = path === '/api/auth/login' && req.method === 'POST';
     const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const ipResult = isLogin
-      ? limiter.check(`login:ip:${req.ip}`, options.rateLimit.loginPerIp, options.rateLimit.loginWindowMs)
-      : limiter.check(
+      ? await limiter.check(`login:ip:${req.ip}`, options.rateLimit.loginPerIp, options.rateLimit.loginWindowMs)
+      : await limiter.check(
           `${isWrite ? 'write' : 'read'}:ip:${req.ip}`,
           isWrite ? options.rateLimit.writePerIp : options.rateLimit.readPerIp,
           options.rateLimit.windowMs
@@ -96,6 +129,8 @@ export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOpt
     reply.header('X-RateLimit-Limit', String(ipResult.limit));
     reply.header('X-RateLimit-Remaining', String(ipResult.remaining));
     reply.header('X-RateLimit-Reset', String(Math.ceil(ipResult.resetAt / 1000)));
+    req.rateLimitMode = limiter.mode();
+    reply.header('X-RateLimit-Mode', limiter.mode());
     if (!ipResult.allowed) return sendRateLimited(reply, ipResult.retryAfterSeconds, ipResult.limit);
 
     const access = requiredAccess(req.method, path);
@@ -114,7 +149,7 @@ export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOpt
     if (user) {
       req.authUser = user;
       if (isWrite) {
-        const userResult = limiter.check(
+        const userResult = await limiter.check(
           `write:user:${user.id}`,
           options.rateLimit.writePerUser,
           options.rateLimit.windowMs
@@ -122,6 +157,18 @@ export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOpt
         if (!userResult.allowed) {
           return sendRateLimited(reply, userResult.retryAfterSeconds, userResult.limit);
         }
+      }
+    }
+
+    // CSRF: escrita autenticada por cookie exige X-CSRF-Token válido
+    // (double-submit com HMAC da sessão). Bearer é imune e isento.
+    if (user && req.authVia === 'cookie' && isWrite && path !== '/api/auth/login') {
+      const presented = req.headers[CSRF_HEADER];
+      if (!csrfMatches(options.secret, user.sessionId, Array.isArray(presented) ? presented[0] : presented)) {
+        return reply.status(403).send({
+          error: 'CSRF_TOKEN_INVALID',
+          message: 'Token CSRF ausente ou inválido',
+        });
       }
     }
 
@@ -142,6 +189,8 @@ export const authPlugin = fp(async (app: FastifyInstance, options: AuthPluginOpt
   // Auditoria de ações sensíveis: escrita e login. Nunca registra corpo,
   // senha ou token — só quem, o quê, onde e o resultado.
   app.addHook('onResponse', async (req, reply) => {
+    const route = (req as { routeOptions?: { url?: string } }).routeOptions?.url ?? 'unmatched';
+    metrics.observeHttp(req.method, route, reply.statusCode, reply.elapsedTime ?? 0);
     const path = req.url.split('?')[0];
     const sensitive = req.method !== 'GET' && req.method !== 'HEAD' && path.startsWith('/api/');
     if (!sensitive) return;

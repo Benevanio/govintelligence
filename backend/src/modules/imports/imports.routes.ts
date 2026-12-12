@@ -28,7 +28,10 @@ export async function importsRoutes(app: FastifyInstance) {
   app.get('/', async (req, reply) => {
     const { municipalityId, page = '1', limit = '20' } = req.query as Record<string, string>;
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    // Teto de paginação (Fase 6): limit máximo 200, page mínimo 1.
+    const pageNum = Math.max(1, parseInt(page) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
 
     const [items, total] = await Promise.all([
       prisma.dataImport.findMany({
@@ -36,12 +39,12 @@ export async function importsRoutes(app: FastifyInstance) {
         include: { municipality: { select: { city: true, state: true } } },
         orderBy: { importedAt: 'desc' },
         skip,
-        take: parseInt(limit),
+        take: limitNum,
       }),
       prisma.dataImport.count({ where: { ...(municipalityId && { municipalityId }) } }),
     ]);
 
-    return reply.send({ items, total, page: parseInt(page), pages: Math.ceil(total / parseInt(limit)) });
+    return reply.send({ items, total, page: pageNum, limit: limitNum, pages: Math.ceil(total / limitNum) });
   });
 
   app.post('/', async (req, reply) => {

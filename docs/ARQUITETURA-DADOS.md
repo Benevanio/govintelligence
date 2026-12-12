@@ -1,4 +1,6 @@
-# Arquitetura de dados — Observatório de Gastos Públicos
+# Arquitetura de dados — GovIntelligence
+
+> O projeto nasceu como `observatorio-gastos-publicos` (nome histórico do repositório) e foi renomeado para **GovIntelligence**.
 
 Como coletar o máximo de dados oficiais por município, sem inventar número e
 sem perder a proveniência de cada registro. Este documento é o mapa; o código

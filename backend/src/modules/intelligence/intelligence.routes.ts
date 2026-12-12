@@ -33,6 +33,7 @@ export async function intelligenceRoutes(app: FastifyInstance) {
   app.get('/osint/queries', async (_req, reply) => {
     const items = await prisma.osintQuery.findMany({
       orderBy: [{ category: 'asc' }, { name: 'asc' }],
+      take: 500, // teto de listagem (Fase 6)
       include: { _count: { select: { documents: true } } },
     });
     return reply.send({ items });

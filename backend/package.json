@@ -1,7 +1,7 @@
 {
-  "name": "observatorio-backend",
+  "name": "govintelligence-backend",
   "version": "1.0.0",
-  "description": "Backend do Observatório de Gastos Públicos",
+  "description": "Backend do GovIntelligence (antes Observatório de Gastos Públicos)",
   "main": "dist/main.js",
   "scripts": {
     "dev": "tsx watch src/main.ts",

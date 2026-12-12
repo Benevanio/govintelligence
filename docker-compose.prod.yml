@@ -1,0 +1,143 @@
+# GovIntelligence — produção (Fase 6).
+# Diferenças p/ o compose de desenvolvimento:
+# - db, redis e backend NÃO publicam portas no host (só rede interna);
+# - frontend publica só em 127.0.0.1:${FRONTEND_PORT:-8080}, atrás do
+#   proxy reverso HTTPS (Caddy/Nginx — ver deploy/ e docs/OPERACAO.md);
+# - Redis com senha obrigatória; segredos sem valor padrão (${VAR:?});
+# - restart, healthchecks, volumes nomeados, no-new-privileges.
+# Uso: docker compose -f docker-compose.prod.yml up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-observatorio}
+      POSTGRES_USER: ${POSTGRES_USER:-observatorio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-observatorio} -d ${POSTGRES_DB:-observatorio}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    security_opt: ["no-new-privileges:true"]
+    networks: [govintelligence]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1", "--requirepass", "${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
+    security_opt: ["no-new-privileges:true"]
+    networks: [govintelligence]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3001
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-observatorio}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/${POSTGRES_DB:-observatorio}?connection_limit=10
+      DB_HOST: db
+      DB_PORT: 5432
+      REDIS_ENABLED: "true"
+      REDIS_URL: redis://:${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}@redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CORS_ORIGIN: ${CORS_ORIGIN:?defina CORS_ORIGIN com o domínio público, ex. https://govintelligence.exemplo.com}
+      AUTH_SECRET: ${AUTH_SECRET:?defina AUTH_SECRET no .env (openssl rand -hex 32)}
+      AUTH_TOKEN_TTL_SECONDS: ${AUTH_TOKEN_TTL_SECONDS:-28800}
+      AUTH_COOKIE_SECURE: "true"
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      RUN_SEED: ${RUN_SEED:-false}
+      SEED_SAMPLE_DATA: "false"
+      DASHBOARD_CACHE_TTL_SECONDS: ${DASHBOARD_CACHE_TTL_SECONDS:-60}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+      RATE_LIMIT_READ_PER_IP: ${RATE_LIMIT_READ_PER_IP:-600}
+      RATE_LIMIT_WRITE_PER_IP: ${RATE_LIMIT_WRITE_PER_IP:-120}
+      RATE_LIMIT_WRITE_PER_USER: ${RATE_LIMIT_WRITE_PER_USER:-300}
+      RATE_LIMIT_LOGIN_PER_IP: ${RATE_LIMIT_LOGIN_PER_IP:-10}
+      RATE_LIMIT_LOGIN_WINDOW_MS: ${RATE_LIMIT_LOGIN_WINDOW_MS:-900000}
+      PORTAL_REQUEST_TIMEOUT_MS: ${PORTAL_REQUEST_TIMEOUT_MS:-30000}
+      PORTAL_CONNECT_TIMEOUT_MS: ${PORTAL_CONNECT_TIMEOUT_MS:-10000}
+      PORTAL_MAX_RETRIES: ${PORTAL_MAX_RETRIES:-3}
+      PORTAL_RETRY_BASE_DELAY_MS: ${PORTAL_RETRY_BASE_DELAY_MS:-1000}
+      PORTAL_RETRY_MAX_DELAY_MS: ${PORTAL_RETRY_MAX_DELAY_MS:-15000}
+      PORTAL_MAX_CONCURRENCY: ${PORTAL_MAX_CONCURRENCY:-2}
+      PORTAL_MIN_INTERVAL_MS: ${PORTAL_MIN_INTERVAL_MS:-1000}
+      PORTAL_CACHE_ENABLED: ${PORTAL_CACHE_ENABLED:-true}
+      PORTAL_CACHE_TTL_SECONDS: ${PORTAL_CACHE_TTL_SECONDS:-3600}
+      COLLECTION_CONCURRENCY: ${COLLECTION_CONCURRENCY:-2}
+      COLLECTION_WORKER_ENABLED: ${COLLECTION_WORKER_ENABLED:-true}
+      GOOGLE_CSE_API_KEY: ${GOOGLE_CSE_API_KEY:-}
+      GOOGLE_CSE_CX: ${GOOGLE_CSE_CX:-}
+      OSINT_FETCH_MAX_BYTES: ${OSINT_FETCH_MAX_BYTES:-5242880}
+      OSINT_FETCH_TIMEOUT_MS: ${OSINT_FETCH_TIMEOUT_MS:-15000}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-60000}
+      AI_MAX_CONTEXT_RECORDS: ${AI_MAX_CONTEXT_RECORDS:-30}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET:-}
+      ALERT_WEBHOOK_TIMEOUT_MS: ${ALERT_WEBHOOK_TIMEOUT_MS:-10000}
+    volumes:
+      - uploads_data:/app/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health/ready >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    security_opt: ["no-new-privileges:true"]
+    networks: [govintelligence]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend: { condition: service_healthy }
+    environment:
+      BACKEND_HOST: backend
+      BACKEND_PORT: 3001
+    ports:
+      # Só loopback: quem expõe p/ internet é o proxy HTTPS (Caddy/Nginx).
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    security_opt: ["no-new-privileges:true"]
+    networks: [govintelligence]
+
+networks:
+  govintelligence:
+    driver: bridge
+
+volumes:
+  postgres_data: { driver: local }
+  redis_data: { driver: local }
+  uploads_data: { driver: local }

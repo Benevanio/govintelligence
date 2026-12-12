@@ -1,7 +1,7 @@
 {
-  "name": "observatorio-gastos-publicos",
+  "name": "govintelligence",
   "version": "1.0.0",
-  "description": "Plataforma de análise de gastos públicos municipais brasileiros",
+  "description": "GovIntelligence — inteligência, transparência e monitoramento de APIs governamentais (antes observatorio-gastos-publicos)",
   "private": true,
   "scripts": {
     "start": "docker compose up -d --build --remove-orphans && docker compose ps",
@@ -29,7 +29,12 @@
     "build:frontend": "cd frontend && npm run build",
     "test": "cd backend && npm test",
     "lint": "cd backend && npm run lint && cd ../frontend && npm run lint",
-    "auth:create-admin": "docker compose exec backend node dist/scripts/create-admin.js"
+    "auth:create-admin": "docker compose exec backend node dist/scripts/create-admin.js",
+    "prod:up": "docker compose -f docker-compose.prod.yml up -d --build && docker compose -f docker-compose.prod.yml ps",
+    "prod:down": "docker compose -f docker-compose.prod.yml down",
+    "prod:logs": "docker compose -f docker-compose.prod.yml logs -f",
+    "backup": "sh scripts/backup.sh docker-compose.prod.yml",
+    "restore": "sh scripts/restore.sh"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

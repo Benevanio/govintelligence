@@ -1,20 +1,38 @@
+import { Suspense, lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { Layout } from './components/Layout';
-import { Dashboard } from './pages/Dashboard';
-import { Municipalities } from './pages/Municipalities';
-import { Collections } from './pages/Collections';
-import { Procurements } from './pages/Procurements';
-import { Contracts, Suppliers, Payments } from './pages/ContractsSuppliersPayments';
-import { Findings } from './pages/Findings';
-import { Analytics, Comparison, Imports, Reports, Logs } from './pages/OtherPages';
-import { Login } from './pages/Login';
-import { MunicipalityDetail } from './pages/MunicipalityDetail';
-import { Analysis, ApiCatalog, Correlation, FiscalPayroll, GlobalSearch, Osint, Schedules } from './pages/Intelligence';
-import { AboutPage, AdminSettings, SupportPage } from './pages/Support';
 import { RequireAuth } from './auth/RequireAuth';
+
+/** Rotas lazy (Fase 6): cada página é um chunk; a home não baixa tudo. */
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Municipalities = lazy(() => import('./pages/Municipalities').then((m) => ({ default: m.Municipalities })));
+const MunicipalityDetail = lazy(() => import('./pages/MunicipalityDetail').then((m) => ({ default: m.MunicipalityDetail })));
+const Collections = lazy(() => import('./pages/Collections').then((m) => ({ default: m.Collections })));
+const Procurements = lazy(() => import('./pages/Procurements').then((m) => ({ default: m.Procurements })));
+const Contracts = lazy(() => import('./pages/ContractsSuppliersPayments').then((m) => ({ default: m.Contracts })));
+const Suppliers = lazy(() => import('./pages/ContractsSuppliersPayments').then((m) => ({ default: m.Suppliers })));
+const Payments = lazy(() => import('./pages/ContractsSuppliersPayments').then((m) => ({ default: m.Payments })));
+const Findings = lazy(() => import('./pages/Findings').then((m) => ({ default: m.Findings })));
+const Analytics = lazy(() => import('./pages/OtherPages').then((m) => ({ default: m.Analytics })));
+const Comparison = lazy(() => import('./pages/OtherPages').then((m) => ({ default: m.Comparison })));
+const Imports = lazy(() => import('./pages/OtherPages').then((m) => ({ default: m.Imports })));
+const Reports = lazy(() => import('./pages/OtherPages').then((m) => ({ default: m.Reports })));
+const Logs = lazy(() => import('./pages/OtherPages').then((m) => ({ default: m.Logs })));
+const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const Analysis = lazy(() => import('./pages/Intelligence').then((m) => ({ default: m.Analysis })));
+const ApiCatalog = lazy(() => import('./pages/Intelligence').then((m) => ({ default: m.ApiCatalog })));
+const Correlation = lazy(() => import('./pages/Intelligence').then((m) => ({ default: m.Correlation })));
+const FiscalPayroll = lazy(() => import('./pages/Intelligence').then((m) => ({ default: m.FiscalPayroll })));
+const GlobalSearch = lazy(() => import('./pages/Intelligence').then((m) => ({ default: m.GlobalSearch })));
+const Osint = lazy(() => import('./pages/Intelligence').then((m) => ({ default: m.Osint })));
+const Schedules = lazy(() => import('./pages/Intelligence').then((m) => ({ default: m.Schedules })));
+const AboutPage = lazy(() => import('./pages/Support').then((m) => ({ default: m.AboutPage })));
+const AdminSettings = lazy(() => import('./pages/Support').then((m) => ({ default: m.AdminSettings })));
+const SupportPage = lazy(() => import('./pages/Support').then((m) => ({ default: m.SupportPage })));
 
 export default function App() {
   return (
+    <Suspense fallback={<div className="p-8 text-center" role="status">Carregando…</div>}>
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<Layout />}>
@@ -44,5 +62,6 @@ export default function App() {
         <Route path="logs" element={<RequireAuth roles={['admin']}><Logs /></RequireAuth>} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }

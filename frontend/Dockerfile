@@ -11,9 +11,12 @@ COPY . .
 RUN npm run build
 
 
-FROM nginx:1.27-alpine AS production
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS production
 
+# imagem unprivileged roda como usuário nginx (não-root), escuta 8080.
+USER root
 RUN apk add --no-cache wget curl bind-tools netcat-openbsd gettext
+USER nginx
 
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/templates/default.conf.template

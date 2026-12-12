@@ -43,6 +43,7 @@ export async function municipalitiesRoutes(app: FastifyInstance) {
         },
       },
       orderBy: [{ state: 'asc' }, { city: 'asc' }],
+      take: 6000, // teto declarado (~5.570 municípios no Brasil)
     });
 
     return reply.send(municipalities);

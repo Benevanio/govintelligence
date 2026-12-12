@@ -19,8 +19,9 @@ export function requiredAccess(method: string, rawPath: string): Access {
   const m = method.toUpperCase();
 
   if (path === '/health' || path.startsWith('/health/')) return 'public';
+  if (path === '/metrics') return ADMIN; // Prometheus: só admin (Fase 6)
   if (path === '/api/auth/login') return 'public';
-  if (path === '/api/auth/me' || path === '/api/auth/logout') return ANY_ROLE;
+  if (path === '/api/auth/me' || path === '/api/auth/logout' || path === '/api/auth/csrf') return ANY_ROLE;
 
   const read = m === 'GET' || m === 'HEAD';
   const publicReadPrefixes = [

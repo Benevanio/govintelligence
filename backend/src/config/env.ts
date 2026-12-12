@@ -76,7 +76,7 @@ export const env = {
     cacheEnabled: bool('PORTAL_CACHE_ENABLED', true),
     userAgent: str(
       'PORTAL_USER_AGENT',
-      'ObservatorioGastosPublicos/1.0 (+https://github.com/observatorio-gastos-publicos)'
+      'GovIntelligence/1.0 (+https://github.com/Benevanio/govintelligence)'
     ),
   },
   collection: {
@@ -87,7 +87,14 @@ export const env = {
   auth: {
     secret: str('AUTH_SECRET', ''),
     tokenTtlSeconds: int('AUTH_TOKEN_TTL_SECONDS', 8 * 60 * 60),
+    // Cookie de sessão: Secure por padrão em produção (HTTPS atrás do
+    // proxy). AUTH_COOKIE_SECURE=false só para teste local sem TLS.
+    cookieSecure: bool('AUTH_COOKIE_SECURE', str('NODE_ENV', 'development') === 'production'),
   },
+  // Atrás de Caddy/Nginx: hops de proxy confiáveis p/ X-Forwarded-For.
+  // 0 = não confiar (req.ip = socket). Produção com 1 proxy reverso: 1.
+  trustProxyHops: int('TRUST_PROXY_HOPS', 1),
+  dashboardCacheTtlSeconds: int('DASHBOARD_CACHE_TTL_SECONDS', 60),
   osint: {
     // API oficial de busca (opcional). Sem chave, execução OSINT declara
     // indisponível; importação manual/CSV continua funcionando.

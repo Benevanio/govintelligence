@@ -103,7 +103,13 @@ export async function analyticsRoutes(app: FastifyInstance) {
         ...(municipalityId && { municipalityId }),
         supplierId: { not: null },
       },
-      include: { supplier: { select: { name: true, document: true } } },
+      // Agregação: só os campos usados (sem rawData) p/ não carregar a tabela inteira.
+      select: {
+        supplierId: true,
+        currentValue: true,
+        initialValue: true,
+        supplier: { select: { name: true, document: true } },
+      },
     });
 
     const totalValue = contracts.reduce(
@@ -145,17 +151,22 @@ export async function analyticsRoutes(app: FastifyInstance) {
   });
 
   app.get('/contracts', async (req, reply) => {
-    const { municipalityId } = req.query as Record<string, string>;
+    const { municipalityId, limit } = req.query as Record<string, string>;
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 100)); // teto (Fase 6)
 
     const contracts = await prisma.contract.findMany({
       where: {
         ...(municipalityId && { municipalityId }),
         amendments: { some: {} },
       },
-      include: {
+      select: {
+        id: true, contractNumber: true, object: true,
+        initialValue: true, currentValue: true,
         supplier: { select: { name: true } },
-        amendments: true,
+        _count: { select: { amendments: true } },
       },
+      orderBy: { createdAt: 'desc' },
+      take: limitNum,
     });
 
     return reply.send(
@@ -167,7 +178,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
           supplier: c.supplier?.name,
           initialValue: Number(c.initialValue || 0),
           currentValue: Number(c.currentValue || 0),
-          amendmentCount: c.amendments.length,
+          amendmentCount: c._count.amendments,
           increasePercentage:
             c.initialValue && c.currentValue && Number(c.initialValue) > 0
               ? (((Number(c.currentValue) - Number(c.initialValue)) / Number(c.initialValue)) * 100).toFixed(2)

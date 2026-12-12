@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import Papa from 'papaparse';
-import { assertPublicHttpUrl, SsrfBlockedError } from '../../lib/security/ssrf-guard';
+import { assertPublicHttpUrl, safeFetchOnce, SsrfBlockedError } from '../../lib/security/ssrf-guard';
 
 /**
  * OSINT / Google Dorks — só conteúdo legitimamente público.
@@ -256,7 +256,17 @@ export async function fetchDiscoveredDocument(
   rawUrl: string,
   options: SafeFetchOptions
 ): Promise<FetchedDocument> {
-  const fetchFn = options.fetchFn ?? fetch;
+  // Produção: fetch com lookup pinado (validar=conectar). fetchFn
+  // injetado existe só para teste sem rede.
+  const fetchFn: typeof fetch =
+    options.fetchFn ??
+    ((input, init) =>
+      safeFetchOnce(String(input), {
+        headers: init?.headers as Record<string, string> | undefined,
+        timeoutMs: options.timeoutMs ?? 15_000,
+        maxBytes: (options.maxBytes ?? 5 * 1024 * 1024) + 1024,
+        resolver: options.resolver,
+      }));
   const maxBytes = options.maxBytes ?? 5 * 1024 * 1024;
   const timeoutMs = options.timeoutMs ?? 15_000;
   let current = await assertPublicHttpUrl(rawUrl, options.resolver);
