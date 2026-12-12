@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Building2, Database, FileText, FileCheck,
   Users, CreditCard, BarChart3, AlertTriangle, GitCompare,
-  Upload, FileBarChart, ScrollText, Menu, X, Moon, Sun, Search,
+  Upload, FileBarChart, ScrollText, Menu, X, Moon, Sun, Search, LogIn, LogOut,
 } from 'lucide-react';
 import { cn } from '../utils';
+import { ROLE_LABEL, useAuth, type Role } from '../auth/AuthContext';
 
-const navItems = [
+const navItems: { to: string; icon: typeof LayoutDashboard; label: string; end?: boolean; roles?: Role[] }[] = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard', end: true },
   { to: '/municipalities', icon: Building2, label: 'Municípios' },
-  { to: '/collections', icon: Database, label: 'Coletas' },
+  { to: '/collections', icon: Database, label: 'Coletas', roles: ['admin', 'analyst'] },
   { to: '/procurements', icon: FileText, label: 'Licitações' },
   { to: '/contracts', icon: FileCheck, label: 'Contratos' },
   { to: '/suppliers', icon: Users, label: 'Fornecedores' },
@@ -18,15 +19,23 @@ const navItems = [
   { to: '/analytics', icon: BarChart3, label: 'Análises' },
   { to: '/findings', icon: AlertTriangle, label: 'Achados' },
   { to: '/comparison', icon: GitCompare, label: 'Comparação' },
-  { to: '/imports', icon: Upload, label: 'Importações' },
-  { to: '/reports', icon: FileBarChart, label: 'Relatórios' },
-  { to: '/logs', icon: ScrollText, label: 'Logs' },
+  { to: '/imports', icon: Upload, label: 'Importações', roles: ['admin', 'analyst'] },
+  { to: '/reports', icon: FileBarChart, label: 'Relatórios', roles: ['admin', 'analyst', 'viewer'] },
+  { to: '/logs', icon: ScrollText, label: 'Logs', roles: ['admin'] },
 ];
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const [search, setSearch] = useState('');
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const visibleNav = navItems.filter((item) => !item.roles || (user && item.roles.includes(user.role)));
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
 
   const toggleDark = () => {
     setDark(!dark);
@@ -66,7 +75,7 @@ export function Layout() {
 
         {}
         <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
-          {navItems.map(({ to, icon: Icon, label, end }) => (
+          {visibleNav.map(({ to, icon: Icon, label, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -118,6 +127,28 @@ export function Layout() {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
+            {user ? (
+              <>
+                <div className="hidden sm:block text-right leading-tight">
+                  <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{user.name}</div>
+                  <div className="text-xs text-gray-500 dark:text-gray-400">{ROLE_LABEL[user.role]}</div>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  title="Sair"
+                  className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400"
+                >
+                  <LogOut size={18} />
+                </button>
+              </>
+            ) : (
+              <Link
+                to="/login"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg bg-brand-800 text-white hover:bg-brand-700"
+              >
+                <LogIn size={15} /> Entrar
+              </Link>
+            )}
             <button
               onClick={toggleDark}
               className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400"

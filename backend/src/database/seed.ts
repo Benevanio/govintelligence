@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { seedApiCatalog } from '../modules/catalog/catalog.seed-data';
+import { shouldSeedSampleData } from './seed-config';
 
 async function seed() {
   console.log('🌱 Seeding database...');
@@ -50,7 +51,12 @@ async function seed() {
 
   await seedApiCatalog();
 
-  await createSampleData(portoDaFolha.id);
+  if (shouldSeedSampleData()) {
+    console.log('⚠️  SEED_SAMPLE_DATA ativo fora de produção: inserindo dados de EXEMPLO (fictícios, marcados).');
+    await createSampleData(portoDaFolha.id);
+  } else {
+    console.log('ℹ️  Dados de exemplo NÃO inseridos (SEED_SAMPLE_DATA desligado ou produção).');
+  }
 
   console.log('✅ Database seeded successfully!');
 }
@@ -61,7 +67,7 @@ async function createSampleData(municipalityId: string) {
       where: { document: '12.345.678/0001-90' },
       update: {},
       create: {
-        name: 'Construções e Serviços Alpha Ltda',
+        name: '[EXEMPLO] Construções e Serviços Alpha Ltda',
         document: '12.345.678/0001-90',
         city: 'Aracaju',
         state: 'SE',
@@ -71,7 +77,7 @@ async function createSampleData(municipalityId: string) {
       where: { document: '98.765.432/0001-10' },
       update: {},
       create: {
-        name: 'Transportes Beta Eireli',
+        name: '[EXEMPLO] Transportes Beta Eireli',
         document: '98.765.432/0001-10',
         city: 'Porto da Folha',
         state: 'SE',
@@ -81,7 +87,7 @@ async function createSampleData(municipalityId: string) {
       where: { document: '45.678.901/0001-23' },
       update: {},
       create: {
-        name: 'Comércio de Material de Escritório Gamma ME',
+        name: '[EXEMPLO] Comércio de Material de Escritório Gamma ME',
         document: '45.678.901/0001-23',
         city: 'Propriá',
         state: 'SE',
@@ -91,7 +97,7 @@ async function createSampleData(municipalityId: string) {
       where: { document: '11.222.333/0001-44' },
       update: {},
       create: {
-        name: 'Serviços de Limpeza Delta Ltda',
+        name: '[EXEMPLO] Serviços de Limpeza Delta Ltda',
         document: '11.222.333/0001-44',
         city: 'Aracaju',
         state: 'SE',
@@ -117,7 +123,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 450000.00,
       awardedValue: 420000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-TP-001',
+      externalId: 'SAMPLE-PORTO-2026-TP-001',
     },
     {
       municipalityId,
@@ -134,7 +140,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 120000.00,
       awardedValue: 98500.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-PE-002',
+      externalId: 'SAMPLE-PORTO-2026-PE-002',
     },
     {
       municipalityId,
@@ -150,7 +156,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 28000.00,
       awardedValue: 27500.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-DL-003',
+      externalId: 'SAMPLE-PORTO-2026-DL-003',
     },
     {
       municipalityId,
@@ -166,7 +172,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 75000.00,
       awardedValue: 75000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-IN-004',
+      externalId: 'SAMPLE-PORTO-2026-IN-004',
     },
     {
       municipalityId,
@@ -183,7 +189,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 180000.00,
       awardedValue: 165000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-PP-005',
+      externalId: 'SAMPLE-PORTO-2026-PP-005',
     },
     {
       municipalityId,
@@ -199,7 +205,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 25000.00,
       awardedValue: 24800.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-DL-006',
+      externalId: 'SAMPLE-PORTO-2026-DL-006',
     },
     {
       municipalityId,
@@ -215,7 +221,7 @@ async function createSampleData(municipalityId: string) {
       status: 'Em andamento',
       estimatedValue: 890000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-TP-007',
+      externalId: 'SAMPLE-PORTO-2026-TP-007',
     },
     {
       municipalityId,
@@ -232,7 +238,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 95000.00,
       awardedValue: 88000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-PE-008',
+      externalId: 'SAMPLE-PORTO-2026-PE-008',
     },
     {
       municipalityId,
@@ -249,7 +255,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 320000.00,
       awardedValue: 295000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-PP-009',
+      externalId: 'SAMPLE-PORTO-2026-PP-009',
     },
     {
       municipalityId,
@@ -265,7 +271,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 22000.00,
       awardedValue: 21500.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-DL-010',
+      externalId: 'SAMPLE-PORTO-2026-DL-010',
     },
     {
       municipalityId,
@@ -282,7 +288,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 110000.00,
       awardedValue: 102000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-PE-011',
+      externalId: 'SAMPLE-PORTO-2026-PE-011',
     },
     {
       municipalityId,
@@ -298,7 +304,7 @@ async function createSampleData(municipalityId: string) {
       estimatedValue: 45000.00,
       awardedValue: 45000.00,
       sourceUrl: 'https://portodafolha.se.gov.br/portal/licitacoes',
-      externalId: 'PORTO-2026-IN-012',
+      externalId: 'SAMPLE-PORTO-2026-IN-012',
     },
   ];
 
@@ -329,7 +335,7 @@ async function createSampleData(municipalityId: string) {
       startDate: new Date('2026-02-01'),
       endDate: new Date('2026-08-01'),
       status: 'active',
-      externalId: 'PORTO-CT-2026-001',
+      externalId: 'SAMPLE-PORTO-CT-2026-001',
     },
     {
       municipalityId,
@@ -342,7 +348,7 @@ async function createSampleData(municipalityId: string) {
       startDate: new Date('2026-04-01'),
       endDate: new Date('2026-12-31'),
       status: 'active',
-      externalId: 'PORTO-CT-2026-002',
+      externalId: 'SAMPLE-PORTO-CT-2026-002',
     },
     {
       municipalityId,
@@ -355,7 +361,7 @@ async function createSampleData(municipalityId: string) {
       startDate: new Date('2026-02-01'),
       endDate: new Date('2026-12-31'),
       status: 'active',
-      externalId: 'PORTO-CT-2026-003',
+      externalId: 'SAMPLE-PORTO-CT-2026-003',
     },
     {
       municipalityId,
@@ -368,7 +374,7 @@ async function createSampleData(municipalityId: string) {
       startDate: new Date('2026-04-01'),
       endDate: new Date('2026-12-31'),
       status: 'active',
-      externalId: 'PORTO-CT-2026-004',
+      externalId: 'SAMPLE-PORTO-CT-2026-004',
     },
     {
       municipalityId,
@@ -381,7 +387,7 @@ async function createSampleData(municipalityId: string) {
       startDate: new Date('2025-03-01'),
       endDate: new Date('2025-12-31'),
       status: 'expired',
-      externalId: 'PORTO-CT-2025-005',
+      externalId: 'SAMPLE-PORTO-CT-2025-005',
     },
   ];
 
@@ -445,7 +451,7 @@ async function createSampleData(municipalityId: string) {
         description: 'Pagamento parcela 1/4 - Pavimentação',
         value: 105000.00,
         organ: 'Secretaria de Obras',
-        externalId: 'PAG-2026-001',
+        externalId: 'SAMPLE-PAG-2026-001',
       },
       {
         municipalityId,
@@ -456,7 +462,7 @@ async function createSampleData(municipalityId: string) {
         description: 'Pagamento parcela 2/4 - Pavimentação',
         value: 105000.00,
         organ: 'Secretaria de Obras',
-        externalId: 'PAG-2026-002',
+        externalId: 'SAMPLE-PAG-2026-002',
       },
       {
         municipalityId,
@@ -467,7 +473,7 @@ async function createSampleData(municipalityId: string) {
         description: 'Locação de veículos - Abril/2026',
         value: 18333.33,
         organ: 'Secretaria de Saúde',
-        externalId: 'PAG-2026-003',
+        externalId: 'SAMPLE-PAG-2026-003',
       },
       {
         municipalityId,
@@ -477,7 +483,7 @@ async function createSampleData(municipalityId: string) {
         description: 'Fornecimento material escolar - Parcela única',
         value: 98500.00,
         organ: 'Secretaria de Educação',
-        externalId: 'PAG-2026-004',
+        externalId: 'SAMPLE-PAG-2026-004',
       },
       {
         municipalityId,
@@ -488,7 +494,7 @@ async function createSampleData(municipalityId: string) {
         description: 'Serviços limpeza - Abril/2026',
         value: 2966.67,
         organ: 'Gabinete do Prefeito',
-        externalId: 'PAG-2026-005',
+        externalId: 'SAMPLE-PAG-2026-005',
       },
     ];
 
@@ -511,7 +517,7 @@ async function createSampleData(municipalityId: string) {
     data: {
       level: 'info',
       action: 'SEED',
-      message: 'Database seeded with sample data',
+      message: 'Database seeded with SAMPLE data (SEED_SAMPLE_DATA, fora de produção)',
       data: { municipalityId, suppliers: suppliers.length },
     },
   });

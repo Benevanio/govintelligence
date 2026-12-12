@@ -99,7 +99,7 @@ if ! npx prisma migrate deploy; then
 fi
 log "Migrations aplicadas"
 
-if [ "${RUN_SEED:-true}" = "true" ] || [ "${RUN_SEED:-true}" = "1" ]; then
+if [ "${RUN_SEED:-false}" = "true" ] || [ "${RUN_SEED:-false}" = "1" ]; then
   if [ -f /app/dist/database/seed.js ]; then
     log "Verificando dados iniciais"
     node /app/dist/database/seed.js || log "AVISO: seed falhou (nao critico)"

@@ -6,6 +6,24 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+const TOKEN_KEY = 'govintelligence.token';
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+export function setToken(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+export function clearToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+api.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
 api.interceptors.response.use(
   (r) => r,
   (err) => {
@@ -122,25 +140,27 @@ export const executeImport = (
   return api.post('/imports', fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data);
 };
 
-export const exportProcurementsXLSX = (params: Record<string, string>) => {
-  const qs = new URLSearchParams(params).toString();
-  window.open(`/api/exports/procurements/xlsx?${qs}`, '_blank');
-};
+async function downloadExport(path: string, params: Record<string, string>, filename: string) {
+  const response = await api.get(path, { params, responseType: 'blob' });
+  const url = URL.createObjectURL(response.data as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
-export const exportProcurementsCSV = (params: Record<string, string>) => {
-  const qs = new URLSearchParams(params).toString();
-  window.open(`/api/exports/procurements/csv?${qs}`, '_blank');
-};
+export const exportProcurementsXLSX = (params: Record<string, string>) =>
+  downloadExport('/exports/procurements/xlsx', params, 'licitacoes.xlsx');
 
-export const exportReportPDF = (params: Record<string, string>) => {
-  const qs = new URLSearchParams(params).toString();
-  window.open(`/api/exports/report/pdf?${qs}`, '_blank');
-};
+export const exportProcurementsCSV = (params: Record<string, string>) =>
+  downloadExport('/exports/procurements/csv', params, 'licitacoes.csv');
 
-export const exportSuppliersXLSX = (params: Record<string, string>) => {
-  const qs = new URLSearchParams(params).toString();
-  window.open(`/api/exports/suppliers/xlsx?${qs}`, '_blank');
-};
+export const exportReportPDF = (params: Record<string, string>) =>
+  downloadExport('/exports/report/pdf', params, 'relatorio.pdf');
+
+export const exportSuppliersXLSX = (params: Record<string, string>) =>
+  downloadExport('/exports/suppliers/xlsx', params, 'fornecedores.xlsx');
 
 export const getLogs = (params?: Record<string, string>) =>
   api.get('/logs', { params }).then((r) => r.data);

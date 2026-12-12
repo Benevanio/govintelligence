@@ -19,6 +19,8 @@ Pré-requisito: **Docker Desktop** (ou Docker Engine + plugin Compose) rodando. 
 git clone https://github.com/Benevanio/observatorio-gastos-publicos.git
 cd observatorio-gastos-publicos
 cp .env.example .env   # apenas se .env não existir
+# Edite o .env: defina POSTGRES_PASSWORD e AUTH_SECRET (openssl rand -hex 32).
+# Não há valores padrão — o Compose falha sem eles, de propósito.
 npm start
 ```
 
@@ -27,7 +29,7 @@ O `npm start` faz tudo:
 1. Constrói a imagem do **backend** — `npm ci`, `prisma generate`, `tsc`.
 2. Constrói a imagem do **frontend** — `npm ci`, `vite build`, empacota no nginx.
 3. Sobe **PostgreSQL**, **Redis**, **backend** e **frontend** respeitando os healthchecks.
-4. Aplica as **migrations** (`prisma migrate deploy`) e roda o **seed** na primeira subida.
+4. Aplica as **migrations** (`prisma migrate deploy`). O **seed** real (catálogo + municípios) só roda com `RUN_SEED=true`; dados de exemplo, nunca por padrão.
 5. Imprime o status dos containers.
 
 Depois disso:
@@ -40,7 +42,7 @@ Depois disso:
 | PostgreSQL | `localhost:5433` |
 | Redis | `localhost:6379` |
 
-O `.env` já vem pronto no repositório (`.env.example` → copie para `.env` se ainda não existir). Para uso local não é preciso editar nada.
+Depois da primeira subida, crie o admin (seção *Autenticação e papéis*) para acessar coletas, importações e logs. A leitura pública funciona sem login.
 
 ## Comandos
 
@@ -175,11 +177,16 @@ Tudo vive no `.env` da raiz, já preenchido com valores de desenvolvimento (veja
 | `LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error`. |
 | `FRONTEND_PORT` | `3000` | Porta do frontend no host. |
 | `BACKEND_PORT` | `3001` | Porta da API no host. |
-| `CORS_ORIGIN` | `http://localhost:3000` | Origens aceitas, separadas por vírgula. `*` libera tudo. |
+| `CORS_ORIGIN` | `http://localhost:3000` | Origens aceitas, separadas por vírgula. `*` é proibido em produção (erro de boot). |
 | `POSTGRES_DB` | `observatorio` | Nome do banco. |
 | `POSTGRES_USER` | `observatorio` | Usuário. |
-| `POSTGRES_PASSWORD` | *(ver `.env.example`)* | Senha. **Troque em produção.** |
-| `DB_PORT` | `5433` | Porta do Postgres no host (evita conflito com um Postgres local na 5432). |
+| `POSTGRES_PASSWORD` | *(obrigatória)* | Sem valor padrão; o Compose falha se não estiver no `.env`. |
+| `DB_PORT` | `5433` | Porta do Postgres no host, publicada só em `127.0.0.1`. |
+| `AUTH_SECRET` | *(obrigatória)* | Assinatura dos tokens. Produção exige ≥32 caracteres: `openssl rand -hex 32`. |
+| `AUTH_TOKEN_TTL_SECONDS` | `28800` | Validade da sessão (8h). |
+| `RUN_SEED` | `false` | Seed real (catálogo de APIs + municípios). Desligado por padrão. |
+| `SEED_SAMPLE_DATA` | `false` | Dados fictícios de exemplo, marcados `[EXEMPLO]`. Só fora de produção. |
+| `RATE_LIMIT_*` | ver `.env.example` | Limites por IP/usuário e de login. |
 
 ## API REST
 
@@ -220,6 +227,32 @@ curl -X POST http://localhost:3001/api/diagnostics/portals/probe \
 | `/api/catalog` | Catálogo de APIs governamentais, health checks, incidentes e alertas (GovIntelligence). |
 
 Toda resposta de erro tem o formato `{ error, message }`, com código estável em `error`.
+
+### Autenticação e papéis
+
+Leitura pública (sem login): municípios, licitações, contratos, fornecedores,
+pagamentos, achados, analytics (GET), catálogo de APIs (GET) e `/health`.
+Todo o resto exige `Authorization: Bearer <token>`:
+
+| Papel | Pode |
+| --- | --- |
+| `viewer` | Leituras protegidas e exports. |
+| `analyst` | + coletas, importações, rodar análise, health-check do catálogo, reconhecer alertas, dispensar achados. |
+| `admin` | + criar/editar/excluir municípios, exclusões, logs e diagnóstico de portais. |
+
+Login: `POST /api/auth/login` · sessão atual: `GET /api/auth/me` ·
+logout (revoga a sessão): `POST /api/auth/logout`.
+
+**Criar o primeiro admin** (sem senha padrão; senha mínima de 12 caracteres):
+
+```bash
+# Docker
+docker compose exec -e ADMIN_EMAIL=voce@exemplo.com -e ADMIN_PASSWORD='sua-senha-forte' -e ADMIN_NAME='Seu Nome' backend node dist/scripts/create-admin.js
+# Fora do Docker (backend/)
+ADMIN_EMAIL=voce@exemplo.com ADMIN_PASSWORD='sua-senha-forte' npm run auth:create-admin
+```
+
+Rodar de novo com o mesmo e-mail redefine a senha e garante o papel admin.
 
 ## Modelo de dados
 

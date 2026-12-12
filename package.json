@@ -28,7 +28,8 @@
     "build:backend": "cd backend && npm run build",
     "build:frontend": "cd frontend && npm run build",
     "test": "cd backend && npm test",
-    "lint": "cd backend && npm run lint && cd ../frontend && npm run lint"
+    "lint": "cd backend && npm run lint && cd ../frontend && npm run lint",
+    "auth:create-admin": "docker compose exec backend node dist/scripts/create-admin.js"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

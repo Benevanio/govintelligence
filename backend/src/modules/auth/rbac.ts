@@ -1,0 +1,64 @@
+import type { Role } from './auth.types';
+
+export type Access = 'public' | Role[];
+
+const ANALYST: Role[] = ['admin', 'analyst'];
+const ANY_ROLE: Role[] = ['admin', 'analyst', 'viewer'];
+const ADMIN: Role[] = ['admin'];
+
+/**
+ * Política RBAC por módulo/rota.
+ *
+ * Leitura pública (dados públicos coletados): municípios, licitações,
+ * contratos, fornecedores, pagamentos, achados, analytics (GET), catálogo
+ * (GET) e health. Todo o resto exige login; escrita operacional exige
+ * analyst+; administração (municípios, exclusões, logs, diagnóstico) é admin.
+ */
+export function requiredAccess(method: string, rawPath: string): Access {
+  const path = rawPath.split('?')[0].replace(/\/+$/, '') || '/';
+  const m = method.toUpperCase();
+
+  if (path === '/health' || path.startsWith('/health/')) return 'public';
+  if (path === '/api/auth/login') return 'public';
+  if (path === '/api/auth/me' || path === '/api/auth/logout') return ANY_ROLE;
+
+  const read = m === 'GET' || m === 'HEAD';
+  const publicReadPrefixes = [
+    '/api/municipalities',
+    '/api/procurements',
+    '/api/contracts',
+    '/api/suppliers',
+    '/api/payments',
+    '/api/findings',
+    '/api/analytics',
+    '/api/catalog',
+  ];
+  if (read && publicReadPrefixes.some((p) => path === p || path.startsWith(`${p}/`))) {
+    // Alertas do catálogo são operacionais, não leitura pública.
+    if (path.startsWith('/api/catalog/alerts')) return ANALYST;
+    return 'public';
+  }
+
+  if (path.startsWith('/api/logs')) return ADMIN;
+  if (path.startsWith('/api/diagnostics')) return ADMIN;
+  if (path.startsWith('/api/exports')) return ANY_ROLE;
+
+  if (path.startsWith('/api/municipalities')) {
+    if (path.endsWith('/detect')) return ANALYST;
+    return ADMIN; // criar/editar/excluir município é administração
+  }
+  if (path.startsWith('/api/collections')) return m === 'DELETE' ? ADMIN : ANALYST;
+  if (path.startsWith('/api/imports')) return ANALYST;
+  if (path.startsWith('/api/analytics')) return ANALYST; // POST /run
+  if (path.startsWith('/api/findings')) return m === 'DELETE' ? ADMIN : ANALYST;
+  if (path.startsWith('/api/catalog')) return ANALYST; // health-check, acknowledge
+
+  // Qualquer outra rota /api: escrita exige analyst+, leitura exige login.
+  if (path.startsWith('/api/')) return read ? ANY_ROLE : ANALYST;
+  return 'public';
+}
+
+export function canAccess(role: Role | undefined, access: Access): boolean {
+  if (access === 'public') return true;
+  return !!role && access.includes(role);
+}

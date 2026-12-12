@@ -14,7 +14,8 @@
     "db:push": "npx prisma db push",
     "db:seed": "tsx src/database/seed.ts",
     "db:generate": "npx prisma generate",
-    "db:studio": "npx prisma studio"
+    "db:studio": "npx prisma studio",
+    "auth:create-admin": "tsx src/scripts/create-admin.ts"
   },
   "dependencies": {
     "@fastify/cors": "^9.0.1",

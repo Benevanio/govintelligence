@@ -6,12 +6,12 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-observatorio}
       POSTGRES_USER: ${POSTGRES_USER:-observatorio}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-observatorio123}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env (sem valor padrao)}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "${DB_PORT:-5433}:5432"
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-observatorio} -d ${POSTGRES_DB:-observatorio}"]
       interval: 10s
@@ -29,7 +29,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -55,7 +55,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3001
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-observatorio}:${POSTGRES_PASSWORD:-observatorio123}@db:5432/${POSTGRES_DB:-observatorio}?connection_limit=10&pool_timeout=20
+      DATABASE_URL: postgresql://${POSTGRES_USER:-observatorio}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/${POSTGRES_DB:-observatorio}?connection_limit=10&pool_timeout=20
       DB_HOST: db
       DB_PORT: 5432
       REDIS_ENABLED: ${REDIS_ENABLED:-true}
@@ -63,7 +63,10 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
-      RUN_SEED: ${RUN_SEED:-true}
+      RUN_SEED: ${RUN_SEED:-false}
+      SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-false}
+      AUTH_SECRET: ${AUTH_SECRET:?defina AUTH_SECRET no .env (openssl rand -hex 32)}
+      AUTH_TOKEN_TTL_SECONDS: ${AUTH_TOKEN_TTL_SECONDS:-28800}
       PORTAL_REQUEST_TIMEOUT_MS: ${PORTAL_REQUEST_TIMEOUT_MS:-30000}
       PORTAL_CONNECT_TIMEOUT_MS: ${PORTAL_CONNECT_TIMEOUT_MS:-10000}
       PORTAL_MAX_RETRIES: ${PORTAL_MAX_RETRIES:-3}

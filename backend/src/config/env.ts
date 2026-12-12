@@ -19,6 +19,38 @@ function str(name: string, fallback: string): string {
   return raw === undefined || raw === '' ? fallback : raw;
 }
 
+const PLACEHOLDER_SECRETS = new Set([
+  'change-me',
+  'changeme',
+  'secret',
+  'dev-secret',
+  'observatorio123',
+  'troque-esta-senha',
+]);
+
+/**
+ * Segredo de assinatura dos tokens. Em produção é obrigatório e precisa ser
+ * forte (>= 32 caracteres, sem placeholder); fora de produção, sem segredo
+ * configurado, gera um efêmero por processo (sessões caem no restart).
+ */
+export function resolveAuthSecret(
+  nodeEnv: string,
+  configured: string,
+  generate: () => string
+): string {
+  const secret = configured.trim();
+  if (nodeEnv === 'production') {
+    if (secret.length < 32 || PLACEHOLDER_SECRETS.has(secret.toLowerCase())) {
+      throw new Error(
+        'AUTH_SECRET obrigatório em produção com pelo menos 32 caracteres aleatórios. ' +
+          'Gere com: openssl rand -hex 32'
+      );
+    }
+    return secret;
+  }
+  return secret.length >= 16 ? secret : generate();
+}
+
 export const env = {
   nodeEnv: str('NODE_ENV', 'development'),
   isProduction: str('NODE_ENV', 'development') === 'production',
@@ -52,9 +84,33 @@ export const env = {
     pollIntervalMs: int('COLLECTION_POLL_INTERVAL_MS', 5_000),
     workerEnabled: bool('COLLECTION_WORKER_ENABLED', true),
   },
+  auth: {
+    secret: str('AUTH_SECRET', ''),
+    tokenTtlSeconds: int('AUTH_TOKEN_TTL_SECONDS', 8 * 60 * 60),
+  },
+  rateLimit: {
+    windowMs: int('RATE_LIMIT_WINDOW_MS', 60_000),
+    readPerIp: int('RATE_LIMIT_READ_PER_IP', 600),
+    writePerIp: int('RATE_LIMIT_WRITE_PER_IP', 120),
+    writePerUser: int('RATE_LIMIT_WRITE_PER_USER', 300),
+    loginPerIp: int('RATE_LIMIT_LOGIN_PER_IP', 10),
+    loginWindowMs: int('RATE_LIMIT_LOGIN_WINDOW_MS', 15 * 60_000),
+  },
 } as const;
 
 export function corsOrigins(): string[] | boolean {
-  if (env.corsOrigin === '*') return true;
-  return env.corsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
+  if (env.corsOrigin === '*') {
+    if (env.isProduction) {
+      throw new Error(
+        'CORS_ORIGIN="*" não é permitido em produção (credentials habilitado). ' +
+          'Defina a origem do frontend explicitamente.'
+      );
+    }
+    return true;
+  }
+  const origins = env.corsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
+  if (env.isProduction && origins.length === 0) {
+    throw new Error('CORS_ORIGIN obrigatório em produção.');
+  }
+  return origins;
 }

@@ -7,14 +7,17 @@ import { Procurements } from './pages/Procurements';
 import { Contracts, Suppliers, Payments } from './pages/ContractsSuppliersPayments';
 import { Findings } from './pages/Findings';
 import { Analytics, Comparison, Imports, Reports, Logs } from './pages/OtherPages';
+import { Login } from './pages/Login';
+import { RequireAuth } from './auth/RequireAuth';
 
 export default function App() {
   return (
     <Routes>
+      <Route path="/login" element={<Login />} />
       <Route path="/" element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="municipalities" element={<Municipalities />} />
-        <Route path="collections" element={<Collections />} />
+        <Route path="collections" element={<RequireAuth roles={['admin', 'analyst']}><Collections /></RequireAuth>} />
         <Route path="procurements" element={<Procurements />} />
         <Route path="contracts" element={<Contracts />} />
         <Route path="suppliers" element={<Suppliers />} />
@@ -22,9 +25,9 @@ export default function App() {
         <Route path="analytics" element={<Analytics />} />
         <Route path="findings" element={<Findings />} />
         <Route path="comparison" element={<Comparison />} />
-        <Route path="imports" element={<Imports />} />
-        <Route path="reports" element={<Reports />} />
-        <Route path="logs" element={<Logs />} />
+        <Route path="imports" element={<RequireAuth roles={['admin', 'analyst']}><Imports /></RequireAuth>} />
+        <Route path="reports" element={<RequireAuth><Reports /></RequireAuth>} />
+        <Route path="logs" element={<RequireAuth roles={['admin']}><Logs /></RequireAuth>} />
       </Route>
     </Routes>
   );

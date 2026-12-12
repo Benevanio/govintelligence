@@ -510,3 +510,62 @@ model Alert {
   @@index([status, createdAt])
   @@map("alerts")
 }
+
+/// Usuário da plataforma GovIntelligence (não confundir com PublicServant,
+/// que é o servidor público dos dados coletados). Senha só como hash scrypt.
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("viewer") // admin, analyst, viewer
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions  AuthSession[]
+  auditLogs AuditLog[]
+
+  @@index([role])
+  @@map("users")
+}
+
+/// Sessão revogável por trás do JWT: o token carrega o id da sessão e só o
+/// hash SHA-256 do token fica no banco. Logout = revokedAt preenchido.
+model AuthSession {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  ip        String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("auth_sessions")
+}
+
+/// Auditoria de ações sensíveis (escrita, login). Nunca guarda senha, token
+/// nem corpo da requisição.
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  resource   String?
+  method     String?
+  path       String?
+  statusCode Int?
+  ip         String?
+  userAgent  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

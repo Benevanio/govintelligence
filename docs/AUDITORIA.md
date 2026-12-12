@@ -40,11 +40,20 @@ e deve ser preservada e estendida — não reescrita.
 
 ## Achados críticos
 
-1. **Sem autenticação nem autorização.** Nenhuma rota tem auth, sessão,
-   RBAC ou `preHandler`. Rotas de escrita e destruição estão abertas:
-   criar/editar/excluir município, disparar coleta, importar planilha,
-   excluir coleta/indicador, rodar análise. Em rede pública isso é
-   comprometimento total dos dados. **Bloqueante para produção.**
+1. **Sem autenticação nem autorização (corrigido na rodada de fundação).**
+   Auth com senha em hash scrypt (`node:crypto`, N=131072 — sem dependência
+   nativa nova), JWT HS256 com sessão revogável no banco (`User`,
+   `AuthSession`, `AuditLog`; só o hash do token é persistido), papéis
+   `admin`/`analyst`/`viewer` aplicados por política central
+   (`backend/src/modules/auth/rbac.ts`) em hook global: leitura pública só
+   de dados coletados (municípios, licitações, contratos, fornecedores,
+   pagamentos, achados, analytics GET, catálogo GET, health); escrita
+   operacional exige analyst+, administração (municípios, exclusões, logs,
+   diagnóstico) exige admin, exports exigem login. Produção sem
+   `AUTH_SECRET` forte (≥32 caracteres) não sobe. Primeiro admin via CLI
+   (`auth:create-admin`), sem senha padrão. Ações sensíveis vão para
+   `audit_logs` sem senha/token/corpo. Frontend com login, guarda de rotas
+   administrativas e papel visível.
 2. **SSRF no probe de portais (corrigido nesta rodada).**
    `POST /api/diagnostics/portals/probe` aceitava qualquer URL e fazia
    DNS+TCP+TLS+HTTP nela — inclusive `localhost`, rede interna do Docker
@@ -54,27 +63,28 @@ e deve ser preservada e estendida — não reescrita.
    resolvido e validado. Débitos restantes: janela TOCTOU de DNS
    rebinding e redirects do cliente HTTP (health check já usa
    `maxRedirects: 0`; adapters de coleta ainda seguem até 5).
-3. **Seed com dados fictícios em caminho de produção.** `createSampleData`
-   cria fornecedores/licitações/contratos inventados e `RUN_SEED` vem
-   ligado por padrão no Compose. Para uma plataforma cuja regra é "nada
-   fictício como real", isso contamina qualquer dashboard. Correção
-   recomendada: seed de demonstração atrás de flag explícita
-   (`SEED_SAMPLE_DATA=true`), nunca por padrão; catálogo de APIs e
-   municípios reais podem continuar no seed.
+3. **Seed com dados fictícios em caminho de produção (corrigido).**
+   `RUN_SEED` agora é `false` por padrão (Compose, entrypoint, Dockerfile,
+   `.env.example`). O seed real insere só catálogo de APIs validado e
+   municípios reais. Dados de exemplo só com `SEED_SAMPLE_DATA=true` **e**
+   fora de produção, marcados com prefixo `[EXEMPLO]`/`SAMPLE-`.
 4. **Build da master quebrado (corrigido nesta rodada).** `main.ts`
    importava `./modules/logs/logs.routes`, inexistente no repositório.
    Causa raiz: o `.gitignore` tinha a regra `logs/`, que engoliu o módulo
    inteiro. Criada a rota mínima de leitura do `SystemLog` no padrão das
    demais e adicionada exceção no `.gitignore`.
-5. **Segredos padrão no Compose/.env.example.** Senha de Postgres com valor
-   padrão conhecido em `docker-compose.yml` e `.env.example`, e portas de
-   Postgres/Redis publicadas no host. Aceitável em dev local; em servidor,
-   trocar senha, não publicar 5433/6379 e revisar `CORS_ORIGIN`
-   (hoje há só um aviso em log se for `*` em produção, com
-   `credentials: true`).
-6. **Sem rate limiting na API.** Coleta, importação (upload de 50 MB) e
-   probe podem ser abusados para DoS/custo. O limite existente é só do
-   cliente HTTP de saída, não das rotas de entrada.
+5. **Segredos padrão no Compose/.env.example (corrigido).** Sem senha
+   padrão: Compose exige `POSTGRES_PASSWORD` e `AUTH_SECRET` via
+   `${VAR:?}` e falha se ausentes. Postgres/Redis publicam só em
+   `127.0.0.1`. `CORS_ORIGIN="*"` em produção agora é erro de boot (não só
+   aviso). Headers de segurança básicos em toda resposta da API
+   (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, CORP,
+   Permissions-Policy).
+6. **Sem rate limiting na API (corrigido).** Janela fixa configurável por
+   env: leitura por IP, escrita por IP e por usuário, login bem mais
+   estrito por IP; respostas 429 com `Retry-After` e headers
+   `X-RateLimit-*`. Limitação conhecida: contador em memória por processo —
+   com múltiplas réplicas, migrar para o Redis da stack.
 
 ## Problemas estruturais e débitos
 
@@ -102,9 +112,8 @@ e deve ser preservada e estendida — não reescrita.
 - **Sem testes de integração/contrato/segurança**: só unitários do analyzer
   (e agora PNCP, SSRF, hash de schema, circuit breaker). Faltam testes de
   rota, de resiliência com fonte fora do ar e de deduplicação.
-- **Frontend sem área de catálogo/monitoramento/alertas** e sem login —
-  coerente com o backend atual, mas é a Fase 5; nenhum botão novo foi
-  criado sem função nesta rodada.
+- **Frontend sem área de catálogo/monitoramento/alertas** (Fase 5). Login,
+  guarda de rotas e papel visível foram entregues na rodada de fundação.
 - **Dependências**: stack moderna (Fastify 4, Prisma 5.22, React 19,
   Vite 8); `bull` e `node-cron` subutilizados; sem `@fastify/helmet` nem
   `@fastify/rate-limit`. Nenhuma dependência paga.
