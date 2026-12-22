@@ -105,6 +105,21 @@ Isso é **pelo menos R$ 5,71 milhões só em shows** — cerca de
 É exatamente esse tipo de levantamento — com fonte, processo e valor —
 que o GovIntelligence automatiza.
 
+## Para quem só quer consultar
+
+Abra o site, escolha o estado e o município. Não precisa de cadastro. A página
+do município mostra, em linguagem simples:
+
+- quanto foi gasto e em quais áreas;
+- contratos, licitações e fornecedores;
+- quem foi eleito para a prefeitura e a câmara;
+- valor dos bens e compras de veículos, máquinas e equipamentos;
+- a fonte oficial e a data de cada informação, e o que ainda não existe.
+
+No primeiro acesso a um município, a busca nas fontes começa sozinha. Os gastos
+costumam aparecer em menos de um minuto; contratos podem levar vários minutos,
+e mais nas capitais. As ferramentas técnicas continuam em **Mais dados**.
+
 ## O que ele faz
 
 - **Catálogo de APIs governamentais**: fontes oficiais (PNCP, SICONFI/
@@ -211,7 +226,13 @@ Depois crie o admin (sem senha padrão) e rode a primeira coleta.
 [`docs/OPERACAO.md`](docs/OPERACAO.md) +
 `docker compose -f docker-compose.prod.yml up -d --build`.
 
-Testes: `npm test` (Jest, backend) · build: `npm run build`.
+Testes: `npm test` (Jest, backend) · build: `npm run build`. Estratégia e
+resultados em [`docs/TESTES.md`](docs/TESTES.md).
+
+Documentação: [inventário](docs/INVENTARIO.md) ·
+[integrações e cobertura](docs/INTEGRACOES.md) ·
+[regras de negócio](docs/REGRAS-DE-NEGOCIO.md) ·
+[especificações](docs/specs/README.md) · [decisões](docs/decisoes/README.md).
 
 ## Fases
 

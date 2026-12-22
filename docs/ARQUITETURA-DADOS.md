@@ -54,9 +54,9 @@ transferências federais recebidas.
 ### 1. PNCP — licitações e contratos (implementado)
 
 - Base: `https://pncp.gov.br/api/consulta/v1` — pública, **sem chave**.
-- `GET /contratacoes/publicacao` e `GET /contratos`, com
-  `dataInicial`/`dataFinal` em `YYYYMMDD`, `uf`, `municipioIbge`,
-  `pagina` e `tamanhoPagina` (máximo documentado: 50).
+- `GET /contratacoes/publicacao` exige modalidade e `codigoMunicipioIbge`;
+  `GET /contratos` só filtra por `cnpjOrgao`. Datas em `YYYYMMDD`, até 365 dias;
+  `tamanhoPagina` de 10 a 50. Limites medidos: [INTEGRACOES.md](INTEGRACOES.md).
 - Resposta em envelope `{ data, totalRegistros, totalPaginas, numeroPagina }`.
 - Chave natural: `numeroControlePNCP` → `externalId = "PNCP:<numeroControlePNCP>"`.
 - Adapter: `backend/src/adapters/pncp.adapter.ts`, rodando no
@@ -83,7 +83,7 @@ Cada novo município = um novo adapter implementando `PortalAdapter`,
 incluindo os métodos opcionais `collectServants`/`collectPayroll` quando o
 portal publica folha.
 
-### 3. SICONFI/Tesouro — fiscal agregado (planejado)
+### 3. SICONFI/Tesouro — fiscal agregado (implementado)
 
 API aberta, sem chave, do Tesouro Nacional. Traz RREO, RGF e DCA por ente
 (código IBGE): receita, despesa por função/natureza, despesa com pessoal,
@@ -92,14 +92,14 @@ para o topo do dashboard (quanto o município arrecada, quanto gasta com
 pessoal, quanto investe) e para conferir se a soma dos pagamentos coletados
 bate com o total declarado. Não substitui empenho/pagamento individual.
 
-### 4. IBGE — dimensão município (planejado)
+### 4. IBGE — dimensão município (implementado)
 
 Lista oficial de municípios, código IBGE (a chave que amarra PNCP, SICONFI e
 o cadastro local) e população estimada — para indicadores per capita
 (gasto por habitante, folha por habitante), que são os que permitem comparar
 municípios de tamanhos diferentes sem injustiça.
 
-### 5. CGU CEIS/CNEP — sanções (planejado)
+### 5. CGU CEIS/CNEP — sanções (depende de chave da CGU)
 
 Cadastro de empresas inidôneas/suspensas e punidas. Cruzamento por CNPJ com
 `Supplier`: fornecedor contratado que consta sancionado vira indicador de
@@ -329,3 +329,31 @@ Validações ao vivo e decisões (evidência, não presunção):
   botão no cabeçalho, rodapé, `/apoie`, convite após pesquisa e `/sobre`.
   QR em imagem só se o admin configurar a URL — sem lib de QR no projeto,
   o padrão é copia-e-cola com botão copiar (nunca QR falso).
+
+## Transparência cidadã (2026-12-22)
+
+Fluxo da página do município:
+
+```text
+/municipio/:ibge ──► /api/citizen ──► leitura do que já foi coletado
+        │
+        └─ primeira visita ──► mapping: SICONFI ► IBGE ► TSE ► PNCP
+                               ► bens ► correlação ► sites ► cobertura
+```
+
+A página nunca consulta a fonte diretamente: lê o banco e mostra a situação de
+cada tema. Uma etapa que falha não impede as outras.
+
+Mudanças no modelo:
+
+| Modelo | Mudança |
+| --- | --- |
+| `FiscalEntry` | Chave única passa a incluir `account` e `label` |
+| `Contract` | `isRevenue`; `procurementId` passa a ser preenchido |
+| `OrganUnit` | Passa a ser usado: CNPJ dos órgãos encontrados nas licitações |
+| `ElectedOfficial` | Novo. Único por `source` e `externalId` |
+| `PublicAssetRecord` | Novo. Único por `municipalityId` e `externalId` |
+| `procurements_quarantine` | Tabela só em SQL com registros de outras esferas |
+
+Regras de cálculo: [REGRAS-DE-NEGOCIO.md](REGRAS-DE-NEGOCIO.md). Motivos:
+[decisoes](decisoes/README.md).

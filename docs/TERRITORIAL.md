@@ -105,7 +105,8 @@ e **percentual comprovado** calculado só de evidências (cadastro IBGE 10%,
 prefeitura 10%, câmara 10%, transparência 15%, diário 5%, licitações 10%,
 contratos 10%, APIs 5%, tribunal 5%, comarca 5%, fonte integrada 10%,
 fonte funcionando em coleta real 5%). Município só cadastrado = "Mapeado"
-com 10% — nunca "monitorado". Pendências ficam visíveis por município;
+com 10% — nunca "monitorado". Dado já coletado do PNCP ou do SICONFI conta como
+evidência de licitações, contratos, API e fonte integrada. Pendências ficam visíveis por município;
 indicadores nacionais/estaduais são calculados dos registros reais.
 
 ## Monitoramento e eventos (20.6)
