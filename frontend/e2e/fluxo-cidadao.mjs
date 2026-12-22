@@ -55,7 +55,7 @@ try {
   await page.getByLabel('Município', { exact: true }).fill(plain(city).toLowerCase());
   await page.getByRole('link', { name: city, exact: true }).click();
   await page.waitForURL(`**/municipio/${ibge}`);
-  await page.getByText('Total gasto em').waitFor();
+  await page.getByText('Total gasto em').waitFor({ timeout: 75_000 }); // primeira visita busca na hora
   await checkScreen('Resumo');
 
   await page.getByRole('link', { name: 'Ver todos os gastos' }).click();
@@ -78,6 +78,10 @@ try {
     await page.locator('main [role=status].space-y-3').waitFor({ state: 'detached' });
     await page.waitForTimeout(700);
     if (tab === 'Contratos' || tab === 'Veículos e máquinas') await openFirstRecord(tab);
+    for (const name of ['Como pedir à prefeitura', /Consta em cadastro federal/]) {
+      const extra = page.locator('main summary', { hasText: name }).first();
+      if (await extra.count()) await extra.click();
+    }
     await checkScreen(tab);
   }
   assert.deepEqual(pageErrors, [], 'erros de JavaScript na página');

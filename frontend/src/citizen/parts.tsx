@@ -1,5 +1,5 @@
 import { ExternalLink, Info } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { OfficialSource, SpendingItem, Theme } from '../services/citizen';
 import { dayLocal, money, moneyShort, perHundred } from './format';
 
@@ -47,6 +47,25 @@ export function ExternalSource({ href, children }: { href?: string | null; child
     <a href={href} target="_blank" rel="noopener noreferrer" className="citizen-link inline-flex items-center gap-1.5">
       {children} <ExternalLink size={16} aria-hidden className="shrink-0" /><span className="sr-only">(abre em outra aba)</span>
     </a>
+  );
+}
+
+/** Texto pronto para pedir à prefeitura o que nenhuma base nacional publica. */
+export function InfoRequest({ city, subject }: { city: string; subject: string }) {
+  const [copied, setCopied] = useState<boolean>();
+  const text = `Com base na Lei de Acesso à Informação (Lei nº 12.527/2011), solicito à Prefeitura de ${city}: ${subject}. ` +
+    'Peço os dados em formato aberto (planilha), se possível. Se já estiverem publicados, peço o endereço exato da página.';
+  const copy = () => navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false));
+  return (
+    <details className="mt-2">
+      <summary className="citizen-link inline-block cursor-pointer py-1">Como pedir à prefeitura</summary>
+      <div className="mt-2 space-y-3">
+        <p>Qualquer pessoa pode pedir, de graça e sem dizer o motivo. Envie este texto pelo e-SIC ou pela ouvidoria do município. O prazo de resposta é de 20 dias, prorrogável por mais 10.</p>
+        <blockquote className="border-l-4 border-brand-300 pl-3 dark:border-brand-600">{text}</blockquote>
+        <button type="button" onClick={() => void copy()} className="citizen-button-secondary">Copiar texto</button>
+        <p role="status">{copied === true && 'Texto copiado.'}{copied === false && 'Não foi possível copiar. Selecione o texto acima.'}</p>
+      </div>
+    </details>
   );
 }
 

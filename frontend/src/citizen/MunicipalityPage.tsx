@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Circle, Loader2, MinusCircle, XCircle } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { getLatestMapping, startMapping, type MappingRun, type MappingStep } from '../services/api';
 import { citizenApi, type Overview, type Theme } from '../services/citizen';
 import { number } from './format';
@@ -27,6 +27,7 @@ const isActive = (run?: MappingRun | null) => run?.status === 'pending' || run?.
 
 export function MunicipalityPage() {
   const { ibge = '' } = useParams();
+  const section = useLocation().pathname.split('/')[3] ?? '';
   const qc = useQueryClient();
   const overview = useQuery({ queryKey: ['citizen', ibge, 'overview'], queryFn: () => citizenApi.overview(ibge), retry: false });
   const id = overview.data?.municipality.id ?? '';
@@ -68,8 +69,9 @@ export function MunicipalityPage() {
 
   const place = overview.data?.municipality;
   useEffect(() => {
-    if (place) document.title = `${place.city} (${place.state}): gastos públicos`;
-  }, [place]);
+    const tab = section && TABS.find(([path]) => path === section)?.[1];
+    if (place) document.title = `${tab ? `${tab} - ` : ''}${place.city} (${place.state}): gastos públicos`;
+  }, [place, section]);
 
   if (overview.isLoading) return <Loading label="Abrindo o município…" />;
   if (overview.isError || !overview.data) {

@@ -59,7 +59,7 @@ export interface Spending {
 
 export interface Official {
   id: string; name: string; ballotName: string | null; office: string; party: string | null;
-  electionYear: number; result: string; sourceUrl: string; collectedAt: string;
+  electionYear: number; electionType: string | null; result: string; sourceUrl: string; collectedAt: string;
 }
 
 export interface Officials {
@@ -68,6 +68,7 @@ export interface Officials {
     key: string; label: string; role: string; officials: Official[]; spendingLabel: string;
     spending: Array<{ year: number; untilMonth: number; stage: 'paid' | 'settled'; total: number | null }>;
   }>;
+  byElectionDate: string | null;
   notice: string;
 }
 
@@ -86,8 +87,14 @@ export interface Assets {
   total: number; page: number; pages: number;
 }
 
+export interface Sanction {
+  registry: string; type: string | null; organ: string | null; startDate: string | null; endDate: string | null;
+  scope: string | null; sourceUrl: string | null;
+}
+
 export interface SupplierRow {
   id: string; name: string; document: string | null; contracts: number; total: number; percent: number;
+  sanctions: Sanction[];
 }
 
 type Params = Record<string, string | number | undefined>;

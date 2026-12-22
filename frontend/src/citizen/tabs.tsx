@@ -2,11 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { getContracts, getProcurements } from '../services/api';
-import { citizenApi, type AssetRecord } from '../services/citizen';
+import { citizenApi, type AssetRecord, type Sanction } from '../services/citizen';
 import { day, dayLocal, money, moneyShort, number, perHundred, period, properName, readable } from './format';
 import { Steps, useMunicipality } from './MunicipalityPage';
 import {
-  ExternalSource, LoadError, Loading, Notice, Pager, Section, SourceNote, SpendingBars, ThemeGap, YearBars,
+  ExternalSource, InfoRequest, LoadError, Loading, Notice, Pager, Section, SourceNote, SpendingBars, ThemeGap, YearBars,
 } from './parts';
 
 const STAGE = { paid: 'pagos', settled: 'com entrega confirmada (liquidados)' } as const;
@@ -80,7 +80,7 @@ function YearSelect({ years, value, onChange, all }: { years: Array<{ year: numb
 }
 
 export function SpendingTab() {
-  const { ibge, theme, updating } = useMunicipality();
+  const { ibge, theme, updating, overview } = useMunicipality();
   const [year, setYear] = useState<number>();
   const q = useQuery({ queryKey: ['citizen', ibge, 'spending', year], queryFn: () => citizenApi.spending(ibge, year), placeholderData: (p) => p });
   if (q.isLoading) return <Loading />;
@@ -113,6 +113,7 @@ export function SpendingTab() {
       </Section>
       <Notice>
         <strong>Pagamento por pagamento:</strong> {theme('payments')?.reason}
+        <InfoRequest city={overview.municipality.city} subject={`a lista de pagamentos feitos em ${s.year}, com data, valor, favorecido, número do empenho e finalidade`} />
       </Notice>
       <SourceNote source={s.source} />
     </div>
@@ -305,7 +306,8 @@ export function SuppliersTab() {
               {q.data.items.map((s) => (
                 <li key={s.id} className="flex flex-col justify-between gap-x-6 py-4 sm:flex-row">
                   <div className="min-w-0"><p className="break-words font-semibold">{properName(s.name)}</p>
-                    <p className="text-gray-600 dark:text-gray-300">{s.document ?? 'Documento não informado'}, {s.contracts === 1 ? '1 contrato' : `${s.contracts} contratos`}</p></div>
+                    <p className="text-gray-600 dark:text-gray-300">{s.document ?? 'Documento não informado'}, {s.contracts === 1 ? '1 contrato' : `${s.contracts} contratos`}</p>
+                    <Sanctions items={s.sanctions} /></div>
                   <div className="shrink-0 sm:text-right"><p className="font-semibold tabular-nums">{money(s.total)}</p>
                     <p className="text-gray-600 dark:text-gray-300">{s.percent.toLocaleString('pt-BR')}% do total</p></div>
                 </li>
@@ -315,6 +317,30 @@ export function SuppliersTab() {
           </>
         )}
     </div>
+  );
+}
+
+function Sanctions({ items }: { items: Sanction[] }) {
+  if (items.length === 0) return null;
+  return (
+    <details className="mt-1">
+      <summary className="citizen-link inline-block cursor-pointer py-1">Consta em cadastro federal de punições ({items.length})</summary>
+      <div className="mt-2 max-w-prose space-y-3">
+        <p>Isso não significa que o contrato seja irregular: cada punição tem alcance e prazo próprios e pode ter começado depois do contrato.</p>
+        <ul className="space-y-3">
+          {items.map((x, i) => (
+            <li key={i} className="border-l-4 border-gray-300 pl-3 dark:border-gray-600">
+              <p>{x.type ?? 'Tipo não informado'} ({x.registry})</p>
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                Aplicada por {x.organ?.replace(/\.$/, '') ?? 'órgão não informado'}. Início: {x.startDate ? day(x.startDate) : 'não informado'}. Fim: {x.endDate ? day(x.endDate) : 'sem data informada'}.
+                {x.scope && !/sem informa/i.test(x.scope) && ` Alcance: ${x.scope}.`}
+              </p>
+              <ExternalSource href={x.sourceUrl}>Ver o cadastro na CGU</ExternalSource>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
   );
 }
 
@@ -330,7 +356,8 @@ export function OfficialsTab() {
   const any = q.data.branches.flatMap((b) => b.officials)[0];
   return (
     <div className="space-y-10">
-      <Notice>{q.data.notice}</Notice>
+      <Notice>{q.data.notice}{' '}{overview.municipality.officialSiteUrl && <ExternalSource href={overview.municipality.officialSiteUrl}>Confirmar no site do município</ExternalSource>}</Notice>
+      {q.data.byElectionDate && <Notice><strong>Houve nova eleição para a prefeitura em {day(q.data.byElectionDate)}.</strong> Mostramos quem venceu essa eleição; a posse pode acontecer algumas semanas depois.</Notice>}
       {q.data.branches.map((b) => (
         <Section key={b.key} title={b.label} id={b.key}>
           <p className="text-gray-700 dark:text-gray-200">{b.role} Mandato de {q.data.term!.start} a {q.data.term!.end}.</p>
@@ -353,6 +380,10 @@ export function OfficialsTab() {
       ))}
       <Notice><strong>Salário de cada servidor ou político:</strong> {theme('payroll')?.reason}{' '}
         {overview.municipality.officialSiteUrl && <ExternalSource href={overview.municipality.officialSiteUrl}>Abrir o site do município</ExternalSource>}
+        <InfoRequest city={overview.municipality.city} subject="a remuneração mensal de cada servidor e agente político, com cargo e lotação" />
+      </Notice>
+      <Notice><strong>Secretários municipais:</strong> {theme('secretaries')?.reason}
+        <InfoRequest city={overview.municipality.city} subject="a lista atual de secretários municipais, com pasta, data de nomeação e ato de nomeação" />
       </Notice>
       {any && <p className="text-sm text-gray-600 dark:text-gray-300">Fonte: TSE, eleição de {any.electionYear}. Consultado em {dayLocal(any.collectedAt)}. <ExternalSource href={any.sourceUrl}>Ver os dados originais</ExternalSource></p>}
     </div>
@@ -422,6 +453,7 @@ export function AssetsTab() {
       <Notice>
         <strong>Lista completa da frota:</strong> {theme('fleet')?.reason}{' '}
         {overview.municipality.officialSiteUrl && <ExternalSource href={overview.municipality.officialSiteUrl}>Abrir o site do município</ExternalSource>}
+        <InfoRequest city={overview.municipality.city} subject="a lista de veículos, máquinas e equipamentos do município, com tipo, modelo, ano, placa ou patrimônio, situação e secretaria responsável" />
       </Notice>
     </div>
   );
