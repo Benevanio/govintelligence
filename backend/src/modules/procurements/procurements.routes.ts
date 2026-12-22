@@ -21,7 +21,7 @@ export async function procurementsRoutes(app: FastifyInstance) {
 
     const where = {
       ...(municipalityId && { municipalityId }),
-      ...(year && { year: parseInt(year) }),
+      ...(/^\d{4}$/.test(year ?? '') && { year: Number(year) }),
       ...(month && { month: parseInt(month) }),
       ...(modality && { modality: { contains: modality, mode: 'insensitive' as const } }),
       ...(status && { status: { contains: status, mode: 'insensitive' as const } }),
@@ -44,7 +44,7 @@ export async function procurementsRoutes(app: FastifyInstance) {
             include: { supplier: { select: { name: true, document: true } } },
           },
         },
-        orderBy: { publicationDate: 'desc' },
+        orderBy: { publicationDate: { sort: 'desc', nulls: 'last' } },
         skip,
         take: limitNum,
       }),

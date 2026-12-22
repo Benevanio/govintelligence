@@ -69,7 +69,7 @@ describe('mapPncpProcurement', () => {
     expect(mapped?.awardedValue).toBeUndefined();
     expect(mapped?.year).toBe(2026);
     expect(mapped?.month).toBe(3);
-    expect(mapped?.sourceUrl).toBe('https://exemplo.gov.br/edital/42');
+    expect(mapped?.sourceUrl).toBe('https://pncp.gov.br/app/editais/12345678000199/2026/42');
     expect(mapped?.rawData).toEqual(contratacaoFixture);
   });
 

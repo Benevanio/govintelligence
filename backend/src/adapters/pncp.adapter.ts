@@ -1,4 +1,5 @@
-import { portalHttp } from '../lib/portal/portal-http-client';
+import { createHash } from 'node:crypto';
+import { isRateLimited, pncpGet } from '../lib/portal/pncp-client';
 import {
   CollectionOptions,
   ContractData,
@@ -29,6 +30,10 @@ import {
  * - /contratos IGNORA uf/municipioIbge e devolve o Brasil inteiro
  *   (247.903 registros na validação): o filtro correto é cnpjOrgao, e ele
  *   é obrigatório aqui — sem CNPJ do município não coletamos contratos.
+ * - codigoMunicipioIbge é o LOCAL da unidade compradora, não o ente: em
+ *   capitais devolve compras do Estado e da União. Só orgaoEntidade.esferaId
+ *   municipal entra (validado em Aracaju, 2026-12-22).
+ * - O período máximo por consulta é de 365 dias (422 acima disso).
  * - Janela sem registros responde 204 (corpo vazio), não envelope vazio.
  * - CNPJ real da Prefeitura de Porto da Folha: 13.131.982/0001-00
  *   (71 contratos em 2026 com esse filtro).
@@ -51,7 +56,6 @@ import {
  */
 
 export const PNCP_BASE_URL = 'https://pncp.gov.br/api/consulta/v1';
-const PORTAL_NAME = 'PNCP';
 const PAGE_SIZE = 50; // máximo documentado da API de consulta
 const MAX_PAGES = 200; // trava de segurança por janela mensal (200*50=10k registros)
 
@@ -63,23 +67,13 @@ export type PncpFetcher = (args: {
   signal?: AbortSignal;
 }) => Promise<unknown>;
 
-const defaultFetcher: PncpFetcher = async ({ url, params, correlationId, signal }) => {
-  const response = await portalHttp.get({
-    portal: PORTAL_NAME,
-    url,
-    params,
-    headers: { Accept: 'application/json' },
-    correlationId,
-    signal,
-  });
-  if (response.status === 204 || !response.data.trim()) return null; // janela vazia
-  return JSON.parse(response.data) as unknown;
-};
-
 export class PncpAdapter implements PortalAdapter {
   name = 'PncpAdapter';
 
-  constructor(private readonly fetcher: PncpFetcher = defaultFetcher) {}
+  /** Partes da última coleta que a fonte não entregou. */
+  readonly warnings: string[] = [];
+
+  constructor(private readonly fetcher: PncpFetcher = pncpGet) {}
 
   canHandle(url: string): boolean {
     return url.includes('pncp.gov.br');
@@ -96,7 +90,7 @@ export class PncpAdapter implements PortalAdapter {
         { type: 'procurements', url: `${PNCP_BASE_URL}/contratacoes/publicacao` },
         { type: 'contracts', url: `${PNCP_BASE_URL}/contratos` },
       ],
-      rateLimit: { requestsPerSecond: 1, delayMs: 1000 },
+      rateLimit: { requestsPerSecond: 0.5, delayMs: 2000 },
       notes:
         'API pública de consulta do PNCP, sem chave, validada ao vivo em 2026-12-12. ' +
         'Contratações exigem codigoModalidadeContratacao + codigoMunicipioIbge; ' +
@@ -114,27 +108,28 @@ export class PncpAdapter implements PortalAdapter {
           '(sem codigoMunicipioIbge a coleta contaminaria o município com dados de outros entes).'
       );
     }
+    const ibgeCode = municipality.ibgeCode;
     const results: ProcurementData[] = [];
-    for (const window of monthWindows(options.year, options.months)) {
-      // codigoModalidadeContratacao é obrigatório (403 sem ele): varrer 1-13.
-      for (const modality of PNCP_MODALITIES) {
-        const items = await this.fetchAllPages(
+    const queries = collectionWindows(options.year, options.months).flatMap((window) =>
+      PNCP_MODALITIES.map((modality) => ({ window, modality }))
+    );
+    await this.runQueries(
+      queries,
+      ({ modality, window }) => `modalidade ${modality}, ${window.dataInicial}-${window.dataFinal}`,
+      async ({ modality, window }) => {
+        const items = await this.fetchWindow(
           '/contratacoes/publicacao',
-          {
-            dataInicial: window.dataInicial,
-            dataFinal: window.dataFinal,
-            codigoModalidadeContratacao: modality,
-            codigoMunicipioIbge: municipality.ibgeCode,
-          },
+          { codigoModalidadeContratacao: modality, codigoMunicipioIbge: ibgeCode },
+          window,
           options
         );
         for (const item of items) {
           if (!belongsToMunicipality(item, municipality)) continue; // anti-contaminação
-          const mapped = mapPncpProcurement(item, window);
+          const mapped = mapPncpProcurement(item);
           if (mapped) results.push(mapped);
         }
       }
-    }
+    );
     return dedupeByExternalId(results);
   }
 
@@ -142,26 +137,35 @@ export class PncpAdapter implements PortalAdapter {
     municipality: MunicipalityRef,
     options: CollectionOptions
   ): Promise<ContractData[]> {
-    const cnpjOrgao = digitsOnly(municipality.cnpj ?? undefined);
-    if (!cnpjOrgao) {
+    const cnpjs = [
+      ...new Set(
+        [municipality.cnpj, ...(municipality.organCnpjs ?? [])]
+          .map((cnpj) => digitsOnly(cnpj ?? undefined))
+          .filter((cnpj): cnpj is string => !!cnpj)
+      ),
+    ];
+    if (cnpjs.length === 0) {
       throw new Error(
         'PNCP: cnpj do órgão/município é obrigatório para coletar contratos — ' +
           '/contratos ignora uf/municipioIbge e retornaria contratos do Brasil inteiro.'
       );
     }
     const results: ContractData[] = [];
-    for (const window of monthWindows(options.year, options.months)) {
-      const items = await this.fetchAllPages(
-        '/contratos',
-        { dataInicial: window.dataInicial, dataFinal: window.dataFinal, cnpjOrgao },
-        options
-      );
-      for (const item of items) {
-        if (!belongsToMunicipality(item, municipality)) continue; // anti-contaminação
-        const mapped = mapPncpContract(item);
-        if (mapped) results.push(mapped);
+    const queries = collectionWindows(options.year, options.months).flatMap((window) =>
+      cnpjs.map((cnpjOrgao) => ({ window, cnpjOrgao }))
+    );
+    await this.runQueries(
+      queries,
+      ({ cnpjOrgao }) => `contratos do órgão ${cnpjOrgao}`,
+      async ({ cnpjOrgao, window }) => {
+        const items = await this.fetchWindow('/contratos', { cnpjOrgao }, window, options);
+        for (const item of items) {
+          if (!belongsToMunicipality(item, municipality)) continue; // anti-contaminação
+          const mapped = mapPncpContract(item);
+          if (mapped) results.push(mapped);
+        }
       }
-    }
+    );
     return dedupeByExternalId(results);
   }
 
@@ -171,6 +175,57 @@ export class PncpAdapter implements PortalAdapter {
     _options: CollectionOptions
   ): Promise<PaymentData[]> {
     return [];
+  }
+
+  /**
+   * Falha de uma consulta não descarta as outras: vira aviso declarado. Se
+   * nenhuma respondeu, a fonte está indisponível e o erro sobe.
+   */
+  private async runQueries<T>(
+    queries: T[],
+    describe: (query: T) => string,
+    run: (query: T) => Promise<void>
+  ): Promise<void> {
+    let failures = 0;
+    let lastError: unknown;
+    for (const [index, query] of queries.entries()) {
+      try {
+        await run(query);
+      } catch (err) {
+        lastError = err;
+        if (isRateLimited(err)) {
+          // A fonte segue bloqueando depois das esperas: insistir só prolonga.
+          failures += queries.length - index;
+          this.warnings.push(`PNCP limitou o acesso; ${queries.length - index} de ${queries.length} consultas não feitas`);
+          break;
+        }
+        failures++;
+        this.warnings.push(`${describe(query)}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (failures > 0 && failures === queries.length) throw lastError;
+  }
+
+  /** Busca a janela inteira; se a fonte não aguentar, divide ao meio até 1 mês. */
+  private async fetchWindow(
+    path: string,
+    params: Record<string, string | number>,
+    window: CollectionWindow,
+    options: CollectionOptions
+  ): Promise<Array<Record<string, unknown>>> {
+    try {
+      return await this.fetchAllPages(
+        path,
+        { dataInicial: window.dataInicial, dataFinal: window.dataFinal, ...params },
+        options
+      );
+    } catch (err) {
+      if (window.months.length <= 1 || isRateLimited(err)) throw err;
+      const middle = Math.ceil(window.months.length / 2);
+      const first = await this.fetchWindow(path, params, toWindow(window.year, window.months.slice(0, middle)), options);
+      const second = await this.fetchWindow(path, params, toWindow(window.year, window.months.slice(middle)), options);
+      return [...first, ...second];
+    }
   }
 
   private async fetchAllPages(
@@ -199,9 +254,8 @@ export class PncpAdapter implements PortalAdapter {
     }
 
     if (totalPages > MAX_PAGES) {
-      console.warn(
-        `[PNCP_TRUNCATED] endpoint=${path} params=${JSON.stringify(baseParams)} ` +
-          `totalPaginas=${totalPages} limite=${MAX_PAGES} — refine a janela de coleta.`
+      this.warnings.push(
+        `${path}: ${totalPages} páginas na fonte, coletadas ${MAX_PAGES} (${JSON.stringify(baseParams)})`
       );
     }
 
@@ -209,8 +263,10 @@ export class PncpAdapter implements PortalAdapter {
   }
 }
 
-/** Modalidades de contratação do PNCP (tabela de domínio), varridas 1-13. */
-export const PNCP_MODALITIES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+/** Tabela de domínio oficial: GET https://pncp.gov.br/api/pncp/v1/modalidades */
+export const PNCP_MODALITIES = [
+  6, 8, 9, 4, 7, 5, 12, 1, 13, 2, 3, 10, 11, 14, 15, 16, 17, 18, 19, 20,
+];
 
 /**
  * Anti-contaminação: só aceita registro cujo órgão/município bate com o
@@ -222,6 +278,8 @@ export function belongsToMunicipality(
   item: Record<string, unknown>,
   municipality: MunicipalityRef
 ): boolean {
+  const sphere = nestedStr(item, 'orgaoEntidade', 'esferaId');
+  if (sphere && sphere !== 'M' && !(sphere === 'D' && municipality.state === 'DF')) return false;
   const itemIbge =
     nestedStr(item, 'unidadeOrgao', 'codigoIbge') ?? str(item.codigoMunicipioIbge);
   if (itemIbge && municipality.ibgeCode) return itemIbge === municipality.ibgeCode;
@@ -229,6 +287,34 @@ export function belongsToMunicipality(
   const municipalityCnpj = digitsOnly(municipality.cnpj ?? undefined);
   if (itemCnpj && municipalityCnpj) return itemCnpj === municipalityCnpj;
   return false;
+}
+
+export interface CollectionWindow {
+  year: number;
+  months: number[];
+  dataInicial: string;
+  dataFinal: string;
+}
+
+function toWindow(year: number, months: number[]): CollectionWindow {
+  const windows = monthWindows(year, months);
+  return {
+    year,
+    months,
+    dataInicial: windows[0].dataInicial,
+    dataFinal: windows[windows.length - 1].dataFinal,
+  };
+}
+
+/** Agrupa meses seguidos: uma consulta por ano em vez de doze. */
+export function collectionWindows(year: number, months: number[]): CollectionWindow[] {
+  const groups: number[][] = [];
+  for (const { month } of monthWindows(year, months)) {
+    const last = groups[groups.length - 1];
+    if (last && last[last.length - 1] === month - 1) last.push(month);
+    else groups.push([month]);
+  }
+  return groups.map((group) => toWindow(year, group));
 }
 
 /** Janelas mensais [primeiro dia, último dia] no formato YYYYMMDD da API. */
@@ -294,9 +380,11 @@ export function mapPncpProcurement(
     status: str(item.situacaoCompraNome) ?? str(item.situacaoCompra) ?? str(item.situacao),
     estimatedValue: toNumber(item.valorTotalEstimado),
     awardedValue: toNumber(item.valorTotalHomologado),
-    sourceUrl: str(item.linkSistemaOrigem) ?? pncpItemUrl(controlNumber),
+    sourceUrl: pncpItemUrl(controlNumber) ?? str(item.linkSistemaOrigem),
     externalId: controlNumber ? `PNCP:${controlNumber}` : undefined,
     rawData: item,
+    collectionMethod: PNCP_METHOD,
+    contentHash: contentHash(item),
   };
 }
 
@@ -310,6 +398,7 @@ export function mapPncpContract(item: Record<string, unknown>): ContractData | n
     nestedStr(item, 'unidadeOrgao', 'nomeUnidade') ??
     str(item.orgaoEntidadeNome);
   const endDate = toDate(item.dataVigenciaFim ?? item.dataFimVigencia);
+  const purchase = str(item.numeroControlePncpCompra) ?? str(item.numeroControlePNCPCompra);
 
   return {
     contractNumber:
@@ -323,15 +412,18 @@ export function mapPncpContract(item: Record<string, unknown>): ContractData | n
     startDate: toDate(item.dataVigenciaInicio ?? item.dataInicioVigencia ?? item.dataAssinatura),
     endDate,
     status: contractStatus(item, endDate),
+    isRevenue: item.receita === true,
+    procurementExternalId: purchase ? `PNCP:${purchase}` : undefined,
     sourceUrl: pncpItemUrl(controlNumber),
     externalId: controlNumber ? `PNCP:${controlNumber}` : undefined,
     rawData: item,
+    collectionMethod: PNCP_METHOD,
+    contentHash: contentHash(item),
   };
 }
 
 function contractStatus(item: Record<string, unknown>, endDate?: Date): string | undefined {
-  const raw =
-    str(item.situacaoContratoNome) ?? str(item.situacao) ?? nestedStr(item, 'categoriaProcesso', 'nome');
+  const raw = str(item.situacaoContratoNome) ?? str(item.situacao);
   if (raw) return raw;
   if (endDate) return endDate.getTime() < Date.now() ? 'expired' : 'active';
   return undefined;
@@ -344,8 +436,8 @@ function modalityCode(item: Record<string, unknown>): string | undefined {
     1: 'LE', // Leilão eletrônico
     2: 'DI', // Diálogo competitivo
     3: 'CC', // Concurso
-    4: 'CP', // Concorrência presencial (legado) / conforme tabela vigente
-    5: 'CE', // Concorrência eletrônica
+    4: 'CE', // Concorrência eletrônica
+    5: 'CP', // Concorrência presencial
     6: 'PE', // Pregão eletrônico
     7: 'PP', // Pregão presencial
     8: 'DL', // Dispensa
@@ -354,13 +446,43 @@ function modalityCode(item: Record<string, unknown>): string | undefined {
     11: 'PQ', // Pré-qualificação
     12: 'CR', // Credenciamento
     13: 'LP', // Leilão presencial
+    14: 'IL', // Inaplicabilidade da licitação
+    15: 'CH', // Chamada pública
   };
   return id !== undefined ? byId[id] : undefined;
 }
 
-function pncpItemUrl(controlNumber?: string): string | undefined {
-  if (!controlNumber) return undefined;
-  return `https://pncp.gov.br/app/editais/${encodeURIComponent(controlNumber)}`;
+export interface PncpControl {
+  cnpj: string;
+  kind: 'purchase' | 'contract';
+  year: number;
+  sequence: number;
+}
+
+/** CNPJ(14)-{1 compra | 2 contrato}-SEQUENCIAL/ANO */
+export function parseControlNumber(controlNumber?: string | null): PncpControl | null {
+  const match = /^(\d{14})-([12])-(\d+)\/(\d{4})$/.exec(controlNumber?.replace(/^PNCP:/, '') ?? '');
+  if (!match) return null;
+  return {
+    cnpj: match[1],
+    kind: match[2] === '1' ? 'purchase' : 'contract',
+    year: Number(match[4]),
+    sequence: Number(match[3]),
+  };
+}
+
+/** Página pública do registro no PNCP. */
+export function pncpItemUrl(controlNumber?: string): string | undefined {
+  const control = parseControlNumber(controlNumber);
+  if (!control) return undefined;
+  const section = control.kind === 'purchase' ? 'editais' : 'contratos';
+  return `https://pncp.gov.br/app/${section}/${control.cnpj}/${control.year}/${control.sequence}`;
+}
+
+const PNCP_METHOD = 'api_pncp';
+
+function contentHash(item: Record<string, unknown>): string {
+  return createHash('sha256').update(JSON.stringify(item)).digest('hex');
 }
 
 function dedupeByExternalId<T extends { externalId?: string }>(items: T[]): T[] {

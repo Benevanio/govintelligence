@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../../database/prisma';
+import { looksLikeCpf } from '../../lib/privacy';
 
 export async function suppliersRoutes(app: FastifyInstance) {
   app.get('/', async (req, reply) => {
@@ -10,18 +11,30 @@ export async function suppliersRoutes(app: FastifyInstance) {
     const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 20));
     const skip = (pageNum - 1) * limitNum;
 
+    if (search && looksLikeCpf(search)) {
+      return reply.status(400).send({
+        error: 'CPF_SEARCH_NOT_ALLOWED',
+        message: 'Por proteção de dados, não é possível buscar por CPF. Busque pelo nome ou CNPJ.',
+      });
+    }
+    const cnpj = search?.replace(/\D/g, '');
+
     const where = {
       ...(search && {
         OR: [
           { name: { contains: search, mode: 'insensitive' as const } },
-          { document: { contains: search, mode: 'insensitive' as const } },
+          ...(cnpj?.length === 14 ? [{ document: cnpj }] : []),
           { city: { contains: search, mode: 'insensitive' as const } },
         ],
       }),
       ...(municipalityId && {
-        OR: [
-          { contracts: { some: { municipalityId } } },
-          { payments: { some: { municipalityId } } },
+        AND: [
+          {
+            OR: [
+              { contracts: { some: { municipalityId } } },
+              { payments: { some: { municipalityId } } },
+            ],
+          },
         ],
       }),
     };
@@ -73,7 +86,7 @@ export async function suppliersRoutes(app: FastifyInstance) {
     if (!supplier) return reply.status(404).send({ error: 'Not found' });
 
     const totalContracts = supplier.contracts.reduce(
-      (sum, c) => sum + Number(c.currentValue || c.initialValue || 0),
+      (sum, c) => sum + (c.isRevenue ? 0 : Number(c.currentValue || c.initialValue || 0)),
       0
     );
     const totalPayments = supplier.payments.reduce((sum, p) => sum + Number(p.value || 0), 0);
@@ -89,7 +102,7 @@ export async function suppliersRoutes(app: FastifyInstance) {
     const { municipalityId } = req.params as { municipalityId: string };
 
     const contracts = await prisma.contract.findMany({
-      where: { municipalityId, supplierId: { not: null } },
+      where: { municipalityId, isRevenue: false, supplierId: { not: null } },
       include: { supplier: { select: { id: true, name: true, document: true } } },
     });
 
@@ -114,7 +127,7 @@ export async function suppliersRoutes(app: FastifyInstance) {
       if (existing) {
         existing.contractCount++;
         existing.totalValue += val;
-        existing.percentage = (existing.totalValue / totalValue) * 100;
+        existing.percentage = totalValue > 0 ? (existing.totalValue / totalValue) * 100 : 0;
       } else {
         ranking.set(contract.supplierId!, {
           supplierId: contract.supplierId!,
@@ -122,7 +135,7 @@ export async function suppliersRoutes(app: FastifyInstance) {
           document: contract.supplier.document,
           contractCount: 1,
           totalValue: val,
-          percentage: (val / totalValue) * 100,
+          percentage: totalValue > 0 ? (val / totalValue) * 100 : 0,
         });
       }
     }

@@ -65,6 +65,8 @@ model Municipality {
   changeEvents         ChangeEvent[]
   aiAnalyses           AiAnalysis[]
   reports              Report[]
+  electedOfficials     ElectedOfficial[]
+  assetRecords         PublicAssetRecord[]
 
   @@index([enabled, state, city])
   @@map("municipalities")
@@ -120,6 +122,7 @@ model Procurement {
   municipality      Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
   contracts         Contract[]
   suppliers         ProcurementSupplier[]
+  assetRecords      PublicAssetRecord[]
 
   @@unique([municipalityId, externalId])
   @@index([municipalityId, publicationDate])
@@ -173,6 +176,7 @@ model Contract {
   startDate      DateTime?
   endDate        DateTime?
   status         String?   // active, expired, terminated
+  isRevenue      Boolean   @default(false) // contrato em que o município recebe; nunca soma como gasto
   sourceUrl      String?
   externalId     String?
   rawData        Json?
@@ -187,6 +191,7 @@ model Contract {
   supplier       Supplier?         @relation(fields: [supplierId], references: [id])
   amendments     ContractAmendment[]
   payments       Payment[]
+  assetRecords   PublicAssetRecord[]
 
   @@unique([municipalityId, externalId])
   @@index([municipalityId, startDate])
@@ -679,7 +684,7 @@ model FiscalEntry {
 
   report       FiscalReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
 
-  @@unique([reportId, annex, accountCode, column])
+  @@unique([reportId, annex, accountCode, column, account, label], map: "fiscal_entries_natural_key")
   @@index([reportId, accountCode])
   @@map("fiscal_entries")
 }
@@ -1215,4 +1220,71 @@ model MappingStep {
   @@unique([runId, key])
   @@index([runId, position])
   @@map("mapping_steps")
+}
+
+/// Pessoa eleita segundo o TSE. Prova a eleição, não o exercício atual do
+/// cargo. Só guarda o que é necessário para identificar o mandato: CPF,
+/// título, e-mail e nascimento publicados pelo TSE são descartados.
+model ElectedOfficial {
+  id             String    @id @default(uuid())
+  municipalityId String
+  name           String
+  ballotName     String?
+  office         String    // prefeito, vice_prefeito, vereador
+  party          String?
+  electionYear   Int
+  electionDate   DateTime?
+  electionType   String?
+  result         String
+  termStartYear  Int
+  termEndYear    Int
+  source         String
+  externalId     String
+  sourceUrl      String
+  collectedAt    DateTime
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  municipality   Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+
+  @@unique([source, externalId])
+  @@index([municipalityId, electionYear, office])
+  @@map("elected_officials")
+}
+
+/// Registro documentado sobre veículo, máquina ou equipamento (compra,
+/// manutenção, locação, combustível, venda). NÃO é a frota do município:
+/// não existe base nacional com essa informação.
+model PublicAssetRecord {
+  id                  String    @id @default(uuid())
+  municipalityId      String
+  procurementId       String?
+  contractId          String?
+  nature              String    // acquisition, maintenance, rental, fuel, disposal, other
+  assetType           String
+  description         String
+  quantity            Decimal?  @db.Decimal(15, 3)
+  unit                String?
+  unitValue           Decimal?  @db.Decimal(18, 2)
+  totalValue          Decimal?  @db.Decimal(18, 2)
+  valueKind           String?   // awarded, estimated, contracted
+  isPriceRegistration Boolean   @default(false)
+  supplierName        String?
+  organ               String?
+  recordDate          DateTime?
+  matchedTerm         String?   // termo do texto oficial que levou à classificação
+  externalId          String
+  sourceUrl           String?
+  collectedAt         DateTime
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  municipality        Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  procurement         Procurement? @relation(fields: [procurementId], references: [id], onDelete: SetNull)
+  contract            Contract?    @relation(fields: [contractId], references: [id], onDelete: SetNull)
+
+  @@unique([municipalityId, externalId])
+  @@index([municipalityId, nature, recordDate])
+  @@index([municipalityId, assetType])
+  @@map("public_asset_records")
 }

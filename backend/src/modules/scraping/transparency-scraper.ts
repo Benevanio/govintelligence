@@ -184,10 +184,16 @@ async function upsertProcurements(
   let saved = 0;
   for (const row of rows.slice(0, 200)) {
     const [processNumber, object] = [row.cells[0], row.cells.find((c) => c.length > 15) ?? row.cells[1]];
-    if (!processNumber || !object) continue;
-    const externalId = `SCRAPER-${createHash('sha256').update(`${sourceUrl}|${row.cells.join('|')}`).digest('hex').slice(0, 24)}`;
+    // Tabela qualquer não é licitação: exige número/ano do processo.
+    if (!object || !/\d+\s*[/-]\s*(19|20)\d{2}\b/.test(processNumber ?? '')) continue;
+    // Sem o status: mudança de situação atualiza o registro, não cria outro.
+    const externalId = `SCRAPER-${createHash('sha256').update(`${new URL(sourceUrl).hostname}|${processNumber}|${object}`).digest('hex').slice(0, 24)}`;
+    const known = await prisma.procurement.findFirst({
+      where: { municipalityId, collectionMethod: 'scraper_portal_transparencia', processNumber, object },
+      select: { externalId: true },
+    });
     await prisma.procurement.upsert({
-      where: { municipalityId_externalId: { municipalityId, externalId } },
+      where: { municipalityId_externalId: { municipalityId, externalId: known?.externalId ?? externalId } },
       update: { object, status: row.cells[row.cells.length - 1] || undefined, collectedAt: new Date() },
       create: {
         municipalityId, externalId, processNumber, object,

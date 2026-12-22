@@ -142,17 +142,28 @@ function toNumber(value: unknown): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
-/** Recalcula correlações a partir dos dados coletados e persiste vínculos. */
-export async function recalculateCorrelations(): Promise<{ links: number; created: number }> {
+/**
+ * Recalcula vínculos. Com município, trabalha só no escopo dele: a leitura
+ * global tem teto e deixaria municípios de fora conforme a base cresce.
+ */
+export async function recalculateCorrelations(
+  municipalityId?: string
+): Promise<{ links: number; created: number }> {
+  const scope = municipalityId ? { municipalityId } : {};
   const [contracts, procurements, suppliers, payments, sanctions, documents, municipalities] =
     await Promise.all([
-      prisma.contract.findMany({ take: 5000 }),
-      prisma.procurement.findMany({ take: 5000 }),
-      prisma.supplier.findMany({ take: 5000 }),
-      prisma.payment.findMany({ take: 5000 }),
+      prisma.contract.findMany({ where: scope, take: 5000 }),
+      prisma.procurement.findMany({ where: scope, take: 5000 }),
+      prisma.supplier.findMany({
+        where: municipalityId
+          ? { OR: [{ contracts: { some: scope } }, { payments: { some: scope } }] }
+          : {},
+        take: 5000,
+      }),
+      prisma.payment.findMany({ where: scope, take: 5000 }),
       prisma.supplierSanction.findMany({ take: 5000 }),
-      prisma.discoveredDocument.findMany({ take: 5000 }),
-      prisma.municipality.findMany({ take: 1000 }),
+      prisma.discoveredDocument.findMany({ where: scope, take: 5000 }),
+      prisma.municipality.findMany({ where: municipalityId ? { id: municipalityId } : {}, take: 1000 }),
     ]);
 
   const links: CorrelationLink[] = correlate({

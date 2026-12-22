@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { publicDocument } from '../../lib/privacy';
 import { prisma } from '../../database/prisma';
 import * as ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
@@ -274,7 +275,7 @@ export async function exportsRoutes(app: FastifyInstance) {
     const { municipalityId } = req.query as Record<string, string>;
 
     const contracts = await prisma.contract.findMany({
-      where: { ...(municipalityId && { municipalityId }), supplierId: { not: null } },
+      where: { ...(municipalityId && { municipalityId }), isRevenue: false, supplierId: { not: null } },
       include: { supplier: true, municipality: { select: { city: true, state: true } } },
       take: 10_000, // teto declarado de exportação (Fase 6)
     });
@@ -312,7 +313,7 @@ export async function exportsRoutes(app: FastifyInstance) {
       .forEach((s) => {
         sheet.addRow({
           name: s.name,
-          document: s.document || 'N/D',
+          document: publicDocument(s.document) || 'N/D',
           city: s.city || 'N/D',
           state: s.state || 'N/D',
           contractCount: s.contractCount,
