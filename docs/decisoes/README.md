@@ -66,8 +66,26 @@ virar o limite, por exemplo com leitura de PDFs em massa.
 Gastos, população e eleitos saem em segundos e não esperam a coleta de contratos
 de outros municípios. O teto de coletas longas continua valendo.
 
-## 12. Fastify 4 e Zod 3 mantidos
+## 12. Fastify 5, Zod 4 e Node 24
 
-`npm audit` aponta falhas corrigidas só em versões maiores. A troca pede uma
-migração própria, com teste de todas as rotas. URLs malformadas foram testadas
-contra as rotas protegidas e nenhuma passou sem login.
+As versões anteriores tinham falhas conhecidas corrigidas só nas maiores. O
+`cheerio` saiu porque arrastava pacotes vulneráveis e era usado em quatro pontos
+simples; no lugar está o `node-html-parser` (`lib/html.ts`). `unzipper` e `uuid`,
+usados pelo `exceljs`, têm versão fixada em `overrides`. `npm audit`: zero.
+
+## 13. Estatais estaduais fora do gasto municipal
+
+DESO e Banese se declaram municipais no PNCP. Como a fonte erra a esfera, usamos
+o nome: empresa que leva o nome do estado e não cita o município fica fora
+(`lib/state-organ.ts`). Os registros já gravados foram para as tabelas de
+quarentena. Limite: não há como decidir quando cidade e estado têm o mesmo nome.
+
+## 14. Sanções pelo arquivo aberto, não pela API
+
+A API da CGU exige chave; o arquivo diário do CEIS e do CNEP, não. Guardamos só
+empresas. A tela informa que constar no cadastro não torna o contrato irregular.
+
+## 15. Resultado dos gastos em memória
+
+Cada tela reprocessava milhares de linhas do SICONFI. O resultado fica em
+memória e a chave é a data da última coleta, então dado novo aparece na hora.

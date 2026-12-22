@@ -35,10 +35,26 @@ Os testes do Jest usam respostas reais reduzidas ou banco simulado, sem rede.
 | Ambulâncias de Porto da Folha | 2 unidades, R$ 279.980,00, com fornecedor e fonte |
 | CPF nas rotas públicas | Nenhum completo em 5 rotas consultadas |
 | URL malformada em rota protegida | 401 ou 400 em 9 variações |
+| Amparo do São Francisco sem contratos | Confirmado: PNCP vazio para 3 CNPJs, 2025 e 2026 |
+| Estatais em Aracaju | 35 licitações em quarentena: DESO (28) e Banese (7) |
+| Eleição suplementar (Conchas/SP, 06/12/2026) | Só a chapa nova aparece |
+| Sanções da CGU | 14.544 no CEIS e 1.851 no CNEP, só empresas |
+
+## Carga (2026-12-22, uma máquina, coleta rodando ao mesmo tempo)
+
+| Visitantes simultâneos | Antes | Depois do cache de gastos |
+| --- | --- | --- |
+| 20 | 9 req/s, p95 3,2 s | 60 req/s, p95 0,7 s |
+| 100 | 15 req/s, p95 17,9 s | 70 req/s, p95 2,6 s |
+
+Sem erros nas duas rodadas. A lista de fornecedores é a mais lenta.
+
+## Teclado e leitor de tela
+
+Nas 8 telas: um `h1`, sem salto de nível, marcos de página presentes, todo
+controle com nome e foco visível, título próprio em cada aba.
 
 ## Limites
 
-- Leitor de tela não foi testado com pessoas; só verificação automática.
-- Não houve teste de carga.
-- Coleta de capital não foi concluída nesta rodada: Aracaju tem gastos,
-  eleitos e licitações, e os contratos ainda estavam em andamento.
+- Ninguém que usa leitor de tela testou ainda; a verificação é automática.
+- O teste de carga foi local; o servidor de produção pode ter outro resultado.

@@ -46,3 +46,9 @@ O que foi testado e como está em [TESTES.md](TESTES.md).
 20. CPF só aparece mascarado. Não é possível buscar por CPF.
 21. O registro bruto (`rawData`) só é visível para operadores.
 22. A plataforma não aponta culpados nem irregularidades.
+23. Razão social de MEI traz o CPF no fim do nome; ele também sai mascarado.
+24. Constar no CEIS ou no CNEP é mostrado como fato, com órgão, prazo e alcance,
+    e com o aviso de que não torna o contrato irregular.
+25. Na prefeitura, vale a eleição mais recente: a suplementar substitui a chapa
+    anterior.
+26. Estatal do estado não é gasto do município, mesmo que o PNCP diga que é.

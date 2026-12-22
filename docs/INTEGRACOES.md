@@ -8,6 +8,7 @@ Situação verificada em 2026-12-22, executando cada integração.
 | --- | --- | --- | --- | --- |
 | SICONFI (Tesouro) | Gasto por área e tipo, bens, receita, CNPJ da prefeitura | API aberta | Nacional; depende do envio pelo município | `integrations/siconfi.service.ts` |
 | PNCP | Licitações, contratos, fornecedores, itens de compra | API aberta, com limite de ritmo | Nacional, desde a Lei 14.133/2021 | `adapters/pncp.adapter.ts`, `assets/assets.service.ts` |
+| CGU (CEIS e CNEP) | Empresas punidas, em todo o país | Arquivo diário aberto, sem chave | Nacional | `intelligence/sanctions.service.ts` |
 | TSE | Eleitos em 2024 | Arquivos abertos (CSV em ZIP) | Nacional, exceto DF | `officials/tse.service.ts` |
 | IBGE | Municípios, códigos e população | API aberta | 5.571 municípios | `integrations/ibge.service.ts`, `territorial/` |
 | Portal do município | Licitações do portal próprio | Página pública | Só onde o site oficial é encontrado e permite leitura | `scraping/`, `adapters/porto-da-folha.adapter.ts` |
@@ -43,7 +44,7 @@ Situação verificada em 2026-12-22, executando cada integração.
 | Pagamento por pagamento | Portal de cada município | Total pago por área |
 | Salário individual | Portal de cada município | Total gasto com pessoal |
 | Lista da frota | Quase nunca publicada; pode ser pedida pela LAI | Valor dos bens e compras documentadas |
-| Sanções a empresas (CEIS/CNEP) | API da CGU, que exige chave | Nada, até haver chave |
+| Secretários municipais | Site ou diário oficial do município | Texto pronto para pedir pela LAI |
 
 ## Cobertura territorial
 

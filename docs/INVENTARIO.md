@@ -31,7 +31,7 @@
 
 | Parte | Tecnologia |
 | --- | --- |
-| API | Node 20, Fastify 4, TypeScript, Prisma 5, zod |
+| API | Node 24, Fastify 5, TypeScript, Prisma 5, Zod 4 |
 | Banco | PostgreSQL 16, com busca textual nativa |
 | Cache, limite de acesso e fila de estado | Redis 7 |
 | Telas | React 19, Vite 8, Tailwind 3, React Query, Recharts |
