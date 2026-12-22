@@ -147,9 +147,27 @@ async function collectionStep(m: MunicipalityLite): Promise<StepOutcome> {
   const outcomes: StepOutcome[] = [];
   for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
     const lastMonth = year === now.getFullYear() ? now.getMonth() + 1 : 12;
-    outcomes.push(await collectYear(m, year, lastMonth));
+    outcomes.push((year < now.getFullYear() && (await recentCollection(m.id, year))) || (await collectYear(m, year, lastMonth)));
   }
   return { ...outcomes[0], detail: outcomes.map((o) => o.detail).join(' ') };
+}
+
+const CLOSED_YEAR_REFRESH_DAYS = 30;
+
+/** Ano fechado muda pouco: se a última coleta foi completa e recente, não repete. */
+async function recentCollection(municipalityId: string, year: number): Promise<StepOutcome | null> {
+  const last = await prisma.collection.findFirst({
+    where: {
+      municipalityId, year, status: 'done', errorMessage: null, recordsError: 0, months: { equals: Array.from({ length: 12 }, (_, i) => i + 1) },
+      finishedAt: { gte: new Date(Date.now() - CLOSED_YEAR_REFRESH_DAYS * 86_400_000) },
+    },
+    orderBy: { finishedAt: 'desc' },
+  });
+  if (!last?.finishedAt) return null;
+  return {
+    status: 'done',
+    detail: `${year}: já buscado em ${last.finishedAt.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}, ${last.recordsFound} licitações e contratos.`,
+  };
 }
 
 async function collectYear(m: MunicipalityLite, year: number, lastMonth: number): Promise<StepOutcome> {
@@ -424,8 +442,12 @@ export async function getLatestMappingRun(municipalityId: string) {
 // Fila em processo com teto global de execuções simultâneas
 // (MAPPING_MAX_CONCURRENT, padrão 2): o estado durável vive no banco,
 // então restart não perde a execução — boot reenfileira pendentes.
-const queue: string[] = [];
-const running = new Set<string>();
+// As etapas rápidas (gastos, população e eleitos) têm fila própria: sem isso,
+// quem abre um município esperaria a coleta de contratos dos anteriores.
+interface Lane { queue: string[]; running: Set<string>; steps: readonly MappingStepKey[] }
+const QUICK_STEPS: readonly MappingStepKey[] = ['siconfi', 'ibge_population', 'officials'];
+const quickLane: Lane = { queue: [], running: new Set(), steps: QUICK_STEPS };
+const fullLane: Lane = { queue: [], running: new Set(), steps: MAPPING_STEPS.map((s) => s.key) };
 let depsOverride: MappingDeps | null = null;
 
 export function setMappingDepsForTests(deps: MappingDeps | null): void {
@@ -433,21 +455,26 @@ export function setMappingDepsForTests(deps: MappingDeps | null): void {
 }
 
 function enqueue(runId: string): void {
-  if (running.has(runId) || queue.includes(runId)) return;
-  queue.push(runId);
-  drain();
+  const known = [quickLane, fullLane].some((lane) => lane.running.has(runId) || lane.queue.includes(runId));
+  if (known) return;
+  quickLane.queue.push(runId);
+  drain(quickLane);
 }
 
-function drain(): void {
-  while (running.size < Math.max(1, env.mapping.maxConcurrent) && queue.length > 0) {
-    const runId = queue.shift();
+function drain(lane: Lane): void {
+  while (lane.running.size < Math.max(1, env.mapping.maxConcurrent) && lane.queue.length > 0) {
+    const runId = lane.queue.shift();
     if (!runId) break;
-    running.add(runId);
-    void executeMappingRun(runId, depsOverride ?? defaultMappingDeps)
+    lane.running.add(runId);
+    void executeMappingRun(runId, depsOverride ?? defaultMappingDeps, lane.steps)
       .catch((err) => console.error(`[MAPPING_ERROR] run=${runId}`, err))
       .finally(() => {
-        running.delete(runId);
-        drain();
+        lane.running.delete(runId);
+        if (lane === quickLane) {
+          fullLane.queue.push(runId);
+          drain(fullLane);
+        }
+        drain(lane);
       });
   }
 }
@@ -556,8 +583,15 @@ export async function retryMapping(
   return current ? { run: current, cooldown: null } : null;
 }
 
-/** Executa as etapas pendentes em ordem, persistindo cada transição. */
-export async function executeMappingRun(runId: string, deps: MappingDeps): Promise<void> {
+/**
+ * Executa as etapas pendentes em ordem, persistindo cada transição. Com um
+ * recorte de etapas, a execução volta a "pendente" até o restante rodar.
+ */
+export async function executeMappingRun(
+  runId: string,
+  deps: MappingDeps,
+  only: readonly MappingStepKey[] = MAPPING_STEPS.map((s) => s.key)
+): Promise<void> {
   const run = await tdb.mappingRun.findUnique({ where: { id: runId } });
   if (!run) return;
   const municipality = await prisma.municipality.findUnique({
@@ -583,8 +617,9 @@ export async function executeMappingRun(runId: string, deps: MappingDeps): Promi
   });
 
   for (const step of steps) {
-    if (step.status === 'done') continue; // retomada não repete o que deu certo
     const key = String(step.key) as MappingStepKey;
+    // Quem já terminou, bem ou mal, só roda de novo se "retomar" devolver a pendente.
+    if (step.status !== 'pending' || !only.includes(key)) continue;
     const runner = STEP_RUNNERS[key];
     await tdb.mappingStep.update({
       where: { id: step.id },
@@ -616,6 +651,10 @@ export async function executeMappingRun(runId: string, deps: MappingDeps): Promi
   }
 
   const finalSteps = await tdb.mappingStep.findMany({ where: { runId } });
+  if (finalSteps.some((s) => s.status === 'pending')) {
+    await tdb.mappingRun.update({ where: { id: runId }, data: { status: 'pending' } });
+    return;
+  }
   const anyFailed = finalSteps.some((s) => s.status === 'failed');
   const anyUnavailable = finalSteps.some((s) => s.status === 'unavailable');
   const allDone = finalSteps.every((s) => s.status === 'done');

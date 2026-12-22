@@ -71,6 +71,7 @@ import { buildApp } from '../app';
 import {
   MAPPING_STEPS,
   getMappingRun,
+  resumePendingMappings,
   setMappingDepsForTests,
   startMapping,
   type MappingDeps,
@@ -148,6 +149,29 @@ describe('mapeamento sem login — serviço', () => {
     expect(forced.cooldown).toBeNull();
     expect(forced.run.id).not.toBe(first.run.id);
     await waitFor(() => db.runs[1].status === 'completed');
+  });
+
+  it('coleta longa de outros municípios não atrasa os gastos de quem chega depois', async () => {
+    let release = () => undefined as void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const deps = okDeps();
+    deps.collection = jest.fn(async () => { await blocked; return { status: 'done' as const, detail: 'ok' }; });
+    setMappingDepsForTests(deps);
+    const ids = ['fila-1', 'fila-2', 'fila-3'];
+    db.runs.push(...ids.map((id, i) => ({ id, seq: 100 + i, municipalityId: 'mun-1', status: 'pending', createdAt: new Date() })));
+    db.steps.push(...ids.flatMap((runId) => MAPPING_STEPS.map((s, position) => (
+      { id: `${runId}-${s.key}`, runId, key: s.key, label: s.label, position, status: 'pending' }))));
+    const status = (runId: string, key: string) => db.steps.find((s) => s.runId === runId && s.key === key)?.status;
+
+    await resumePendingMappings();
+    await waitFor(() => status('fila-3', 'officials') === 'done');
+    expect(status('fila-3', 'siconfi')).toBe('done');
+    expect(status('fila-3', 'collection')).toBe('pending');
+    expect(deps.collection).toHaveBeenCalledTimes(2);
+
+    release();
+    await waitFor(() => ids.every((id) => db.runs.find((r) => r.id === id)?.status === 'completed'));
+    expect(deps.siconfi).toHaveBeenCalledTimes(3);
   });
 
   it('posição na fila é declarada para execução pendente', async () => {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isRateLimited, pncpGet } from '../lib/portal/pncp-client';
+import { isRateLimited, PNCP_CONCURRENCY, pncpGet } from '../lib/portal/pncp-client';
 import {
   CollectionOptions,
   ContractData,
@@ -186,23 +186,30 @@ export class PncpAdapter implements PortalAdapter {
     describe: (query: T) => string,
     run: (query: T) => Promise<void>
   ): Promise<void> {
+    const pending = [...queries];
     let failures = 0;
+    let blocked = 0;
     let lastError: unknown;
-    for (const [index, query] of queries.entries()) {
-      try {
-        await run(query);
-      } catch (err) {
-        lastError = err;
-        if (isRateLimited(err)) {
-          // A fonte segue bloqueando depois das esperas: insistir só prolonga.
-          failures += queries.length - index;
-          this.warnings.push(`PNCP limitou o acesso; ${queries.length - index} de ${queries.length} consultas não feitas`);
-          break;
+    const worker = async () => {
+      for (let query = pending.shift(); query !== undefined; query = pending.shift()) {
+        try {
+          await run(query);
+        } catch (err) {
+          lastError = err;
+          failures++;
+          if (isRateLimited(err)) {
+            // A fonte segue bloqueando depois das esperas: insistir só prolonga.
+            blocked += 1 + pending.length;
+            failures += pending.length;
+            pending.length = 0;
+          } else {
+            this.warnings.push(`${describe(query)}: ${err instanceof Error ? err.message : String(err)}`);
+          }
         }
-        failures++;
-        this.warnings.push(`${describe(query)}: ${err instanceof Error ? err.message : String(err)}`);
       }
-    }
+    };
+    await Promise.all(Array.from({ length: PNCP_CONCURRENCY }, worker));
+    if (blocked > 0) this.warnings.push(`PNCP limitou o acesso; ${blocked} de ${queries.length} consultas não feitas`);
     if (failures > 0 && failures === queries.length) throw lastError;
   }
 

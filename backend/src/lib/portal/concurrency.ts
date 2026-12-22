@@ -8,8 +8,8 @@ export class HostLimiter {
     private readonly minIntervalMs: number
   ) {}
 
-  async run<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    await this.acquire(key);
+  async run<T>(key: string, fn: () => Promise<T>, maxConcurrent = this.maxConcurrent): Promise<T> {
+    await this.acquire(key, maxConcurrent);
     try {
       return await fn();
     } finally {
@@ -17,8 +17,8 @@ export class HostLimiter {
     }
   }
 
-  private async acquire(key: string): Promise<void> {
-    while ((this.active.get(key) ?? 0) >= this.maxConcurrent) {
+  private async acquire(key: string, maxConcurrent: number): Promise<void> {
+    while ((this.active.get(key) ?? 0) >= maxConcurrent) {
       await new Promise<void>((resolve) => {
         const queue = this.waiting.get(key) ?? [];
         queue.push(resolve);

@@ -33,6 +33,10 @@ export interface PortalRequestOptions {
    * guarda anti-SSRF + lookup pinado (Fase 6). Health checks usam 0.
    */
   maxRedirects?: number;
+  /** Substitui o teto global de chamadas simultâneas ao host. */
+  maxConcurrency?: number;
+  /** Aguardado só quando a resposta não está em cache. */
+  beforeSend?: () => Promise<void>;
 }
 
 export interface PortalResponse {
@@ -110,6 +114,7 @@ export class PortalHttpClient {
       }
     }
 
+    await options.beforeSend?.();
     let lastError: PortalError | null = null;
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
@@ -297,7 +302,8 @@ export class PortalHttpClient {
             'X-Correlation-Id': ctx.correlationId,
             ...options.headers,
           },
-        })
+        }),
+        options.maxConcurrency
       );
       (response as AxiosResponse & { __finalUrl?: string }).__finalUrl = validated.toString();
 

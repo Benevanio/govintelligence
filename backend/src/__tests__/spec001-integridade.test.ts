@@ -7,7 +7,7 @@ jest.mock('../database/prisma', () => ({ prisma: {} }));
 import {
   PncpAdapter, type PncpFetcher, belongsToMunicipality, collectionWindows, mapPncpContract, parseControlNumber, pncpItemUrl,
 } from '../adapters/pncp.adapter';
-import { createPacedClient } from '../lib/portal/pncp-client';
+import { createPacedClient, PNCP_CONCURRENCY } from '../lib/portal/pncp-client';
 import { PortalError } from '../lib/portal/portal-error';
 import { looksLikeCpf, publicDocument, redactForPublic } from '../lib/privacy';
 import { requiredAccess } from '../modules/auth/rbac';
@@ -77,7 +77,7 @@ describe('PNCP — janelas, falhas parciais e limite de acesso', () => {
       return null;
     });
     await adapter.collectProcurements(ARACAJU, { year: 2026, months: YEAR });
-    expect(calls).toBe(3);
+    expect(calls).toBeLessThanOrEqual(2 + PNCP_CONCURRENCY); // só termina o que já estava no ar
     expect(adapter.warnings[0]).toContain('limitou o acesso');
   });
 
@@ -90,7 +90,8 @@ describe('PNCP — janelas, falhas parciais e limite de acesso', () => {
     const waits: number[] = [];
     let failures = 1;
     const get = createPacedClient(
-      async ({ url }) => {
+      async ({ url }, beforeSend) => {
+        await beforeSend();
         if (failures-- > 0) throw rateLimited();
         return url;
       },
@@ -100,6 +101,33 @@ describe('PNCP — janelas, falhas parciais e limite de acesso', () => {
     expect(waits[0]).toBeGreaterThan(44_000);
     await expect(get({ url: 'b' })).resolves.toBe('b');
     expect(waits[1]).toBeGreaterThan(45_000);
+  });
+});
+
+describe('PNCP — velocidade', () => {
+  const waits: number[] = [];
+  const wait = async (ms: number) => { waits.push(ms); };
+  beforeEach(() => { waits.length = 0; });
+
+  it('resposta em cache não espera o ritmo', async () => {
+    const get = createPacedClient(async ({ url }) => url, { intervalMs: 2_500, wait });
+    await Promise.all(['a', 'b', 'c'].map((url) => get({ url })));
+    expect(waits).toEqual([]);
+  });
+
+  it('chamadas simultâneas respeitam o teto e o intervalo', async () => {
+    let active = 0;
+    let peak = 0;
+    const get = createPacedClient(async ({ url }, beforeSend) => {
+      await beforeSend();
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active--;
+      return url;
+    }, { concurrency: 2, intervalMs: 2_500, wait });
+    await Promise.all(['a', 'b', 'c', 'd', 'e'].map((url) => get({ url })));
+    expect(peak).toBe(2);
+    expect(waits).toHaveLength(4);
   });
 });
 
