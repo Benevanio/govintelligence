@@ -11,7 +11,7 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const from = (location.state as { from?: string } | null)?.from || '/';
+  const from = (location.state as { from?: string } | null)?.from || '/mais-dados';
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();

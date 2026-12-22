@@ -4,9 +4,10 @@ import {
   LayoutDashboard, Building2, Database, FileText, FileCheck,
   Users, CreditCard, BarChart3, AlertTriangle, GitCompare,
   Upload, FileBarChart, ScrollText, Menu, X, Moon, Sun, Search, LogIn, LogOut,
-  Activity, Landmark, FileSearch, Network, BrainCircuit, CalendarClock, Heart, Info, Settings, Map,
+  Activity, Landmark, FileSearch, Network, BrainCircuit, CalendarClock, Heart, Info, Settings, Map, MapPin,
 } from 'lucide-react';
 import { cn } from '../utils';
+import { useTheme } from '../utils/theme';
 import { ROLE_LABEL, useAuth, type Role } from '../auth/AuthContext';
 
 type NavItem = { to: string; icon: typeof LayoutDashboard; label: string; end?: boolean; roles?: Role[] };
@@ -15,7 +16,8 @@ type NavItem = { to: string; icon: typeof LayoutDashboard; label: string; end?: 
 const navGroups: { title?: string; items: NavItem[] }[] = [
   {
     items: [
-      { to: '/', icon: LayoutDashboard, label: 'Início', end: true },
+      { to: '/', icon: MapPin, label: 'Minha cidade', end: true },
+      { to: '/mais-dados', icon: LayoutDashboard, label: 'Painel geral' },
       { to: '/municipalities', icon: Building2, label: 'Municípios' },
       { to: '/search', icon: Search, label: 'Busca' },
       { to: '/catalog', icon: Activity, label: 'Monitoramento' },
@@ -55,7 +57,7 @@ const navGroups: { title?: string; items: NavItem[] }[] = [
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [dark, setDark] = useState(false);
+  const [dark, toggleDark] = useTheme();
   const [search, setSearch] = useState('');
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -69,11 +71,6 @@ export function Layout() {
   const handleLogout = async () => {
     await logout();
     navigate('/login');
-  };
-
-  const toggleDark = () => {
-    setDark(!dark);
-    document.documentElement.classList.toggle('dark');
   };
 
   return (
@@ -102,7 +99,7 @@ export function Layout() {
             <div className="text-sm font-bold text-brand-800 dark:text-brand-300 leading-tight">GovIntelligence</div>
             <div className="text-xs text-gray-500 dark:text-gray-400 leading-tight">transparência com fonte</div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="ml-auto lg:hidden">
+          <button onClick={() => setSidebarOpen(false)} aria-label="Fechar menu" className="ml-auto lg:hidden">
             <X size={18} className="text-gray-400" />
           </button>
         </div>
@@ -148,6 +145,7 @@ export function Layout() {
         <header className="sticky top-0 z-10 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 h-14 flex items-center gap-3">
           <button
             onClick={() => setSidebarOpen(true)}
+            aria-label="Abrir menu"
             className="lg:hidden p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
           >
             <Menu size={20} className="text-gray-600 dark:text-gray-400" />
@@ -184,6 +182,7 @@ export function Layout() {
                 <button
                   onClick={handleLogout}
                   title="Sair"
+                  aria-label="Sair"
                   className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400"
                 >
                   <LogOut size={18} />
@@ -199,6 +198,7 @@ export function Layout() {
             )}
             <button
               onClick={toggleDark}
+              aria-label={dark ? 'Usar tema claro' : 'Usar tema escuro'}
               className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400"
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
