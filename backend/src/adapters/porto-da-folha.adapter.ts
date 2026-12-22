@@ -1,5 +1,4 @@
 import * as cheerio from 'cheerio';
-import { portalHttp } from '../lib/portal/portal-http-client';
 import { PortalError } from '../lib/portal/portal-error';
 import { diagnosePortal } from '../lib/portal/portal-diagnostics';
 import {
@@ -11,7 +10,6 @@ import {
 } from './portal.adapter.interface';
 
 const BASE_URL = 'https://portodafolha.se.gov.br/portal';
-const PORTAL_NAME = 'PortoDaFolha';
 
 const MODALITY_MAP: Record<string, string> = {
   '1': 'Concorrência',
