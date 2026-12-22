@@ -9,7 +9,7 @@ const scheduleBody = z.object({
   apiCatalogEntryId: z.string().uuid().optional(),
   intervalMinutes: z.number().int().min(1).max(60 * 24 * 31),
   enabled: z.boolean().optional(),
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
   nextRunAt: z.string().datetime().optional(),
 });
 

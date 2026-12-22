@@ -150,7 +150,7 @@ export async function recalculateCorrelations(
   municipalityId?: string
 ): Promise<{ links: number; created: number }> {
   const scope = municipalityId ? { municipalityId } : {};
-  const [contracts, procurements, suppliers, payments, sanctions, documents, municipalities] =
+  const [contracts, procurements, suppliers, payments, documents, municipalities] =
     await Promise.all([
       prisma.contract.findMany({ where: scope, take: 5000 }),
       prisma.procurement.findMany({ where: scope, take: 5000 }),
@@ -161,10 +161,13 @@ export async function recalculateCorrelations(
         take: 5000,
       }),
       prisma.payment.findMany({ where: scope, take: 5000 }),
-      prisma.supplierSanction.findMany({ take: 5000 }),
       prisma.discoveredDocument.findMany({ where: scope, take: 5000 }),
       prisma.municipality.findMany({ where: municipalityId ? { id: municipalityId } : {}, take: 1000 }),
     ]);
+
+  const sanctions = await prisma.supplierSanction.findMany({
+    where: { document: { in: suppliers.map((s) => s.document?.replace(/\D/g, '')).filter((d): d is string => !!d) } },
+  });
 
   const links: CorrelationLink[] = correlate({
     contracts: contracts.map((c) => ({

@@ -343,7 +343,7 @@ export async function runAiAnalysis(input: RunAiInput) {
 
 export async function runAnomalyDetection(municipalityId?: string) {
   const where = municipalityId ? { municipalityId } : {};
-  const [fiscalEntries, contracts, sanctions, payroll, links, checks] = await Promise.all([
+  const [fiscalEntries, contracts, payroll, links, checks] = await Promise.all([
     prisma.fiscalEntry.findMany({
       where: municipalityId ? { report: { municipalityId } } : {},
       include: { report: { select: { municipalityId: true, type: true, year: true, period: true } } },
@@ -354,7 +354,6 @@ export async function runAnomalyDetection(municipalityId?: string) {
       include: { supplier: { select: { name: true, document: true } } },
       take: 10000,
     }),
-    prisma.supplierSanction.findMany({ take: 10000 }),
     prisma.payrollEntry.findMany({ where, take: 20000 }),
     prisma.entityLink.findMany({
       where: { relation: 'contract_procurement' },
@@ -367,6 +366,11 @@ export async function runAnomalyDetection(municipalityId?: string) {
       include: { apiCatalogEntry: { select: { name: true } } },
     }),
   ]);
+  const sanctions = await prisma.supplierSanction.findMany({
+    where: {
+      document: { in: [...new Set(contracts.map((c) => c.supplier?.document?.replace(/\D/g, '')).filter((d): d is string => !!d))] },
+    },
+  });
 
   const linkedContractIds = new Set<string>();
   for (const l of links) {

@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { publicDocument } from '../../lib/privacy';
+import { maskEmbeddedCpf, publicDocument } from '../../lib/privacy';
 import { prisma } from '../../database/prisma';
 import * as ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
@@ -66,7 +66,7 @@ export async function exportsRoutes(app: FastifyInstance) {
         status: item.status || 'N/D',
         estimatedValue: item.estimatedValue ? Number(item.estimatedValue) : 'N/D',
         awardedValue: item.awardedValue ? Number(item.awardedValue) : 'N/D',
-        suppliers: item.suppliers.map((s) => s.supplier.name).join('; ') || 'N/D',
+        suppliers: item.suppliers.map((s) => maskEmbeddedCpf(s.supplier.name)).join('; ') || 'N/D',
         sourceUrl: item.sourceUrl || 'N/D',
       });
     }
@@ -131,7 +131,7 @@ export async function exportsRoutes(app: FastifyInstance) {
       item.status || '',
       item.estimatedValue ? Number(item.estimatedValue).toFixed(2) : '',
       item.awardedValue ? Number(item.awardedValue).toFixed(2) : '',
-      `"${item.suppliers.map((s) => s.supplier.name).join('; ')}"`,
+      `"${item.suppliers.map((s) => maskEmbeddedCpf(s.supplier.name)).join('; ')}"`,
       item.sourceUrl || '',
     ]);
 
@@ -312,7 +312,7 @@ export async function exportsRoutes(app: FastifyInstance) {
       .sort((a, b) => b.totalValue - a.totalValue)
       .forEach((s) => {
         sheet.addRow({
-          name: s.name,
+          name: maskEmbeddedCpf(s.name),
           document: publicDocument(s.document) || 'N/D',
           city: s.city || 'N/D',
           state: s.state || 'N/D',

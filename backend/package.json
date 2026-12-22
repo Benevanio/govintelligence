@@ -19,19 +19,19 @@
     "auth:create-admin": "tsx src/scripts/create-admin.ts"
   },
   "dependencies": {
-    "@fastify/cors": "^9.0.1",
-    "@fastify/multipart": "^8.3.0",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/multipart": "^10.1.10",
     "@prisma/client": "5.22.0",
     "axios": "^1.7.7",
-    "cheerio": "^1.0.0",
     "exceljs": "^4.4.0",
-    "fastify": "^4.28.1",
-    "fastify-plugin": "^4.5.1",
+    "fastify": "^5.12.10",
+    "fastify-plugin": "^6.0.1",
     "ioredis": "^5.4.1",
+    "node-html-parser": "^9.0.22",
     "papaparse": "^5.4.0",
     "pdfkit": "^0.15.1",
     "prisma": "5.22.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
@@ -45,5 +45,12 @@
     "ts-jest": "^29.2.5",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5",
+    "uuid": "^11.1.1"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

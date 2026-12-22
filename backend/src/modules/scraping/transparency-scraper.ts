@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import * as cheerio from 'cheerio';
 import { prisma } from '../../database/prisma';
+import { parseHtml, textOf } from '../../lib/html';
 import {
   fetchDiscoveredDocument,
   documentUrlHash,
@@ -63,35 +63,32 @@ export interface ScrapedRow { cells: string[]; link?: string }
 
 /** Linhas de tabela HTML (parser genérico dos portais municipais comuns). */
 export function extractTableRows(html: string): ScrapedRow[] {
-  const $ = cheerio.load(html);
   const rows: ScrapedRow[] = [];
-  $('table tbody tr, table tr').each((_, el) => {
-    const cells = $(el).find('td').map((__, td) => $(td).text().replace(/\s+/g, ' ').trim()).get();
-    if (cells.length < 2 || cells.every((c) => !c)) return;
-    const href = $(el).find('a[href]').first().attr('href');
-    rows.push({ cells, link: href });
-  });
+  for (const tr of parseHtml(html).querySelectorAll('table tr')) {
+    const cells = tr.querySelectorAll('td').map(textOf);
+    if (cells.length < 2 || cells.every((c) => !c)) continue;
+    rows.push({ cells, link: tr.querySelector('a[href]')?.getAttribute('href') });
+  }
   return rows;
 }
 
 /** Links de seção pública a partir da página inicial do portal. */
 export function extractSectionLinks(html: string, baseUrl: string): { url: string; section: SourceSection }[] {
-  const $ = cheerio.load(html);
   const seen = new Set<string>();
   const out: { url: string; section: SourceSection }[] = [];
-  $('a[href]').each((_, el) => {
-    const href = $(el).attr('href');
-    if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:')) return;
+  for (const link of parseHtml(html).querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:')) continue;
     let url: URL;
-    try { url = new URL(href, baseUrl); } catch { return; }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
-    const section = classifySection(`${url.pathname} ${$(el).text()}`);
-    if (section === 'outro') return;
+    try { url = new URL(href, baseUrl); } catch { continue; }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+    const section = classifySection(`${url.pathname} ${textOf(link)}`);
+    if (section === 'outro') continue;
     const key = url.toString();
-    if (seen.has(key)) return;
+    if (seen.has(key)) continue;
     seen.add(key);
     out.push({ url: key, section });
-  });
+  }
   return out.slice(0, 24);
 }
 

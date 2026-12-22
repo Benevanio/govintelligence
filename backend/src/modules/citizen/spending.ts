@@ -174,7 +174,28 @@ export function buildYears(reports: SpendingReport[]): YearSpending[] {
   return [...years.values()].sort((a, b) => b.year - a.year);
 }
 
+const CACHE_LIMIT = 300;
+const cache = new Map<string, { version: string; years: Promise<YearSpending[]> }>();
+
+/** São milhares de linhas por município, que só mudam quando há nova coleta. */
 export async function loadSpending(municipalityId: string): Promise<YearSpending[]> {
+  const latest = await prisma.fiscalReport.aggregate({
+    where: { municipalityId },
+    _count: true, _max: { collectedAt: true, updatedAt: true },
+  });
+  const version = [latest._count, latest._max.collectedAt?.getTime(), latest._max.updatedAt?.getTime()].join(':');
+  const known = cache.get(municipalityId);
+  if (known?.version === version) return known.years;
+
+  const years = computeSpending(municipalityId);
+  cache.delete(municipalityId);
+  cache.set(municipalityId, { version, years });
+  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
+  years.catch(() => cache.delete(municipalityId));
+  return years;
+}
+
+async function computeSpending(municipalityId: string): Promise<YearSpending[]> {
   const reports = await prisma.fiscalReport.findMany({
     where: { municipalityId, type: { in: ['DCA', 'RREO'] } },
     select: {

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { ensureSanctionsSchedule } from './modules/intelligence/sanctions.service';
 import { buildApp } from './app';
 import { env } from './config/env';
 import { prisma } from './database/prisma';
@@ -49,6 +50,8 @@ async function bootstrap() {
   bootTerritorialAutoSync(app.log);
   void ensureRefreshSchedule().catch((err) =>
     app?.log.warn({ err }, 'Falha ao garantir a atualização periódica'));
+  void ensureSanctionsSchedule().catch((err) =>
+    app?.log.warn({ err }, 'Falha ao garantir a busca diária de sanções'));
   // Mapeamentos interrompidos por restart voltam à fila sozinhos.
   void resumePendingMappings().catch((err) => app?.log.warn({ err }, 'Falha ao retomar mapeamentos pendentes'));
 }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isStateCompany } from '../lib/state-organ';
 import { isRateLimited, PNCP_CONCURRENCY, pncpGet } from '../lib/portal/pncp-client';
 import {
   CollectionOptions,
@@ -287,6 +288,7 @@ export function belongsToMunicipality(
 ): boolean {
   const sphere = nestedStr(item, 'orgaoEntidade', 'esferaId');
   if (sphere && sphere !== 'M' && !(sphere === 'D' && municipality.state === 'DF')) return false;
+  if (isStateCompany(nestedStr(item, 'orgaoEntidade', 'razaoSocial'), municipality)) return false;
   const itemIbge =
     nestedStr(item, 'unidadeOrgao', 'codigoIbge') ?? str(item.codigoMunicipioIbge);
   if (itemIbge && municipality.ibgeCode) return itemIbge === municipality.ibgeCode;

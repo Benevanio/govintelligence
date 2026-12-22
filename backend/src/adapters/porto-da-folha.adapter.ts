@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { parseHtml, textOf } from '../lib/html';
 import { PortalError } from '../lib/portal/portal-error';
 import { diagnosePortal } from '../lib/portal/portal-diagnostics';
 import {
@@ -102,20 +102,19 @@ export class PortoDaFolhaAdapter implements PortalAdapter {
   }
 
   private parseHtmlPage(html: string, year: number, month: number): ProcurementData[] {
-    const $ = cheerio.load(html);
     const results: ProcurementData[] = [];
 
-    $('table tbody tr, .licitacao-row, .procurement-item').each((_, el) => {
-      const cells = $(el).find('td');
-      if (cells.length < 3) return;
+    for (const el of parseHtml(html).querySelectorAll('table tbody tr, .licitacao-row, .procurement-item')) {
+      const cells = el.querySelectorAll('td');
+      if (cells.length < 3) continue;
 
-      const processNumber = $(cells[0]).text().trim();
-      const object = $(cells[1]).text().trim() || $(cells[2]).text().trim();
-      const modality = $(cells[2]).text().trim() || $(cells[1]).text().trim();
-      const status = $(cells[cells.length - 1]).text().trim();
-      const link = $(el).find('a').attr('href');
+      const processNumber = textOf(cells[0]);
+      const object = textOf(cells[1]) || textOf(cells[2]);
+      const modality = textOf(cells[2]) || textOf(cells[1]);
+      const status = textOf(cells[cells.length - 1]);
+      const link = el.querySelector('a')?.getAttribute('href');
 
-      if (!processNumber || !object) return;
+      if (!processNumber || !object) continue;
 
       results.push(
         this.mapRowToProcurement({
@@ -132,7 +131,7 @@ export class PortoDaFolhaAdapter implements PortalAdapter {
             : `${BASE_URL}/licitacoes`,
         })
       );
-    });
+    }
 
     return results;
   }

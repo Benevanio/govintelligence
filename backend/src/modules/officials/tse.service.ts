@@ -1,4 +1,5 @@
 import { prisma } from '../../database/prisma';
+import { readCsvRows } from '../../lib/csv';
 import { httpRangeReader, readZipEntry } from '../../lib/remote-zip';
 
 /**
@@ -55,52 +56,10 @@ async function fetchCsv(url: string, entry: string): Promise<string> {
   return data.toString('latin1');
 }
 
-function splitLine(line: string): string[] {
-  const cells: string[] = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    if (char === '"') {
-      if (quoted && line[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else quoted = !quoted;
-    } else if (char === ';' && !quoted) {
-      cells.push(cell);
-      cell = '';
-    } else cell += char;
-  }
-  cells.push(cell);
-  return cells;
-}
-
-function* readRows(csv: string): Generator<(column: string) => string | undefined> {
-  let start = 0;
-  let header: Map<string, number> | null = null;
-  while (start < csv.length) {
-    let end = csv.indexOf('\n', start);
-    if (end < 0) end = csv.length;
-    const line = csv.slice(start, end).replace(/\r$/, '');
-    start = end + 1;
-    if (!line) continue;
-    const cells = splitLine(line);
-    if (!header) {
-      header = new Map(cells.map((name, index) => [name.replace(/^\uFEFF/, ''), index]));
-      continue;
-    }
-    const columns = header;
-    yield (column) => {
-      const value = cells[columns.get(column) ?? -1]?.trim();
-      return !value || /^#(NULO|NE)#?$/.test(value) ? undefined : value;
-    };
-  }
-}
-
 /** Só quem o TSE totalizou como eleito; suplente e não eleito ficam fora. */
 export function parseElected(csv: string): ElectedRow[] {
   const elected = new Map<string, ElectedRow>();
-  for (const get of readRows(csv)) {
+  for (const get of readCsvRows(csv)) {
     const result = get('DS_SIT_TOT_TURNO');
     const office = OFFICES[get('DS_CARGO')?.toUpperCase() ?? ''];
     const candidateId = get('SQ_CANDIDATO');
@@ -125,7 +84,7 @@ export function parseElected(csv: string): ElectedRow[] {
 /** Código TSE → código IBGE, da tabela oficial. */
 export function parseMunicipalityCodes(csv: string): Map<string, string> {
   const codes = new Map<string, string>();
-  for (const get of readRows(csv)) {
+  for (const get of readCsvRows(csv)) {
     const tse = get('CD_MUNICIPIO_TSE');
     const ibge = get('CD_MUNICIPIO_IBGE');
     if (tse && ibge) codes.set(tse.padStart(5, '0'), ibge);

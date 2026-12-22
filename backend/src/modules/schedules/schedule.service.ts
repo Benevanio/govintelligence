@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../database/prisma';
 import { runApiHealthCheck } from '../catalog/api-health.service';
 import { collectIbgeMunicipality } from '../integrations/ibge.service';
+import { syncSanctions } from '../intelligence/sanctions.service';
 import { refreshStaleMappings } from '../mapping/mapping.service';
 import { collectLatestRreo, collectSiconfiReport, FiscalReportType } from '../integrations/siconfi.service';
 import { generateReport } from '../analysis/analysis.service';
@@ -18,8 +19,8 @@ import { enqueueDiscovery, processDiscoveryQueue } from '../territorial/discover
  * em lastError, nunca escondido.
  */
 
-export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge' | 'report' | 'territorial_sync' | 'discovery' | 'mapping_refresh';
-export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge', 'report', 'territorial_sync', 'discovery', 'mapping_refresh'];
+export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge' | 'report' | 'territorial_sync' | 'discovery' | 'mapping_refresh' | 'sanctions_sync';
+export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge', 'report', 'territorial_sync', 'discovery', 'mapping_refresh', 'sanctions_sync'];
 export const CLAIM_STALE_MS = 30 * 60 * 1000;
 
 export function nextRunAfter(from: Date, intervalMinutes: number): Date {
@@ -69,6 +70,11 @@ export const defaultExecutor: ScheduleExecutor = async (schedule) => {
   }
 
   if (kind === 'mapping_refresh') return `refresh:${await refreshStaleMappings()}`;
+
+  if (kind === 'sanctions_sync') {
+    const counts = await syncSanctions();
+    return `sanctions:${counts.CEIS}/${counts.CNEP}`;
+  }
 
   if (kind === 'discovery') {
     if (schedule.municipalityId) await enqueueDiscovery(schedule.municipalityId as string);

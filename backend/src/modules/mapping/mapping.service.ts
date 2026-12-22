@@ -177,8 +177,8 @@ async function collectYear(m: MunicipalityLite, year: number, lastMonth: number)
   });
   collectionQueue.add(collection.id);
   // A coleta roda no worker existente; aqui acompanhamos até terminar
-  // (teto declarado de 20 min) para o progresso ser real, não otimista.
-  const deadline = Date.now() + 20 * 60 * 1000;
+  // (teto declarado de 60 min; capitais passam de 20) para o progresso ser real, não otimista.
+  const deadline = Date.now() + 60 * 60 * 1000;
   for (;;) {
     const current = await prisma.collection.findUnique({ where: { id: collection.id } });
     if (!current) throw new Error('Coleta desapareceu durante o mapeamento.');
@@ -201,7 +201,7 @@ async function collectYear(m: MunicipalityLite, year: number, lastMonth: number)
       throw new Error(current.errorMessage ?? 'A coleta falhou sem detalhe registrado.');
     }
     if (Date.now() > deadline) {
-      throw new Error('A coleta não terminou em 20 minutos (worker de coleta está rodando?). Ela continua na fila; tente retomar o mapeamento depois.');
+      throw new Error('A coleta não terminou em 60 minutos (worker de coleta está rodando?). Ela continua na fila; tente retomar o mapeamento depois.');
     }
     await sleep(2000);
   }

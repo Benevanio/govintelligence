@@ -1,3 +1,4 @@
+import { sanctionsPage } from '../intelligence/sanctions.service';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../database/prisma';
 import { loadSpending, type YearSpending } from './spending';
@@ -103,7 +104,7 @@ export function themeAvailability(
 
 export async function getOverview(municipality: CitizenMunicipality) {
   const where = { municipalityId: municipality.id };
-  const [site, years, procurements, contracts, revenueContracts, suppliers, payments, payroll, officials, assets, fiscal, run] =
+  const [site, years, procurements, contracts, revenueContracts, suppliers, payments, payroll, officials, assets, fiscal, sanctions, run] =
     await Promise.all([
       prisma.territorialSource.findFirst({
         where: { ...where, kind: 'prefeitura_site', status: { notIn: ['pending_validation', 'nonexistent', 'unavailable'] } },
@@ -125,6 +126,7 @@ export async function getOverview(municipality: CitizenMunicipality) {
       prisma.electedOfficial.aggregate({ where, _count: true, _max: { collectedAt: true } }),
       prisma.publicAssetRecord.aggregate({ where, _count: true, _max: { collectedAt: true } }),
       prisma.fiscalReport.aggregate({ where, _count: true, _max: { collectedAt: true } }),
+      prisma.supplierSanction.aggregate({ _count: true, _max: { collectedAt: true } }),
       prisma.mappingRun.findFirst({
         where, orderBy: { createdAt: 'desc' },
         select: { status: true, finishedAt: true, steps: { select: { key: true, status: true, detail: true } } },
@@ -143,6 +145,11 @@ export async function getOverview(municipality: CitizenMunicipality) {
     {
       key: 'fleet', label: 'Lista completa da frota', records: 0, lastCollectedAt: null, source: null,
       noSourceReason: 'Não existe base nacional com a frota de cada município. Mostramos o valor declarado dos bens e as compras documentadas. A lista completa pode ser pedida à prefeitura pela Lei de Acesso à Informação.',
+    },
+    { key: 'sanctions', label: 'Empresas punidas (CEIS e CNEP), em todo o país', records: sanctions._count, lastCollectedAt: sanctions._max.collectedAt, source: { name: 'CGU — Portal da Transparência', url: sanctionsPage('CEIS') } },
+    {
+      key: 'secretaries', label: 'Secretários municipais', records: 0, lastCollectedAt: null, source: null,
+      noSourceReason: 'Secretários são nomeados pela prefeitura e não existe lista nacional. O nome de cada um sai no site ou no diário oficial do município.',
     },
     {
       key: 'payments', label: 'Pagamento por pagamento', records: payments._count, lastCollectedAt: payments._max.collectedAt, source: null,
@@ -215,9 +222,11 @@ export async function getSuppliers(
       })
     ).map((s) => [s.id, s])
   );
+  const sanctions = await activeSanctions([...names.values()].map((s) => s.document));
   return {
     items: slice.map((s) => ({
       ...s, name: names.get(s.id)?.name ?? '', document: names.get(s.id)?.document ?? null,
+      sanctions: sanctions.get(names.get(s.id)?.document ?? '') ?? [],
       percent: total > 0 ? Math.round((s.total / total) * 1000) / 10 : 0,
     })),
     count: ranked.length,
@@ -225,8 +234,32 @@ export async function getSuppliers(
   };
 }
 
+async function activeSanctions(documents: Array<string | null>) {
+  const today = new Date(new Date().toISOString().slice(0, 10));
+  const rows = await prisma.supplierSanction.findMany({
+    where: {
+      document: { in: documents.filter((d): d is string => d?.length === 14) },
+      OR: [{ endDate: null }, { endDate: { gte: today } }],
+    },
+    orderBy: { startDate: 'desc' },
+  });
+  const byDocument = new Map<string, Array<Record<string, unknown>>>();
+  for (const { document, registry, sanctionType, organ, startDate, endDate, sourceUrl, rawData } of rows) {
+    const scope = (rawData as { scope?: string | null } | null)?.scope ?? null;
+    byDocument.set(document, [...(byDocument.get(document) ?? []), { registry, type: sanctionType, organ, startDate, endDate, scope, sourceUrl }]);
+  }
+  return byDocument;
+}
+
+/** Eleição suplementar substitui a chapa anterior da prefeitura. */
+export function currentElected<T extends { office: string; electionDate: Date | null }>(officials: T[]): T[] {
+  const executive = (o: T) => o.office === 'prefeito' || o.office === 'vice_prefeito';
+  const latest = Math.max(0, ...officials.filter(executive).map((o) => o.electionDate?.getTime() ?? 0));
+  return officials.filter((o) => !executive(o) || (o.electionDate?.getTime() ?? 0) === latest);
+}
+
 export async function getOfficials(municipality: CitizenMunicipality) {
-  const [officials, years] = await Promise.all([
+  const [elected, years] = await Promise.all([
     prisma.electedOfficial.findMany({
       where: { municipalityId: municipality.id },
       select: {
@@ -238,6 +271,8 @@ export async function getOfficials(municipality: CitizenMunicipality) {
     }),
     loadSpending(municipality.id),
   ]);
+  const officials = currentElected(elected);
+  const byElection = officials.find((o) => o.office === 'prefeito' && /suplementar/i.test(o.electionType ?? ''));
   const term = officials[0] ? { start: officials[0].termStartYear, end: officials[0].termEndYear } : null;
   const inTerm = term ? years.filter((y) => y.year >= term.start && y.year <= term.end).reverse() : [];
   const legislative = (y: YearSpending) => y.areas.find((a) => a.key === '01')?.value ?? null;
@@ -260,8 +295,9 @@ export async function getOfficials(municipality: CitizenMunicipality) {
         spendingLabel: 'Gasto com a Câmara durante o mandato',
       },
     ],
+    byElectionDate: byElection?.electionDate ?? null,
     notice:
-      'A lista mostra quem foi eleito segundo o TSE; pode ter havido afastamento, renúncia ou substituição depois. ' +
+      'A lista mostra quem venceu a eleição mais recente, segundo o TSE. Pode ter havido afastamento, renúncia ou posse de suplente depois; confirme no site do município. ' +
       'Os valores são do órgão no período do mandato e não indicam que a pessoa autorizou cada gasto.',
   };
 }

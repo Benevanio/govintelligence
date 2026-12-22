@@ -405,7 +405,7 @@ export async function territorialRoutes(app: FastifyInstance) {
   const comarcaImportSchema = z.object({
     sourceUrl: z.string().url(),
     csv: z.string().min(1).optional(),
-    rows: z.array(z.record(z.unknown())).optional(),
+    rows: z.array(z.record(z.string(), z.unknown())).optional(),
   });
   app.post('/comarcas/import', async (req, reply) => {
     const parsed = comarcaImportSchema.parse(req.body);

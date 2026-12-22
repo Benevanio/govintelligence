@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { ZodError } from 'zod';
@@ -61,7 +61,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         : randomUUID();
     },
     maxParamLength: 200,
-    trustProxy: env.trustProxyHops > 0 ? env.trustProxyHops : false,
+    trustProxy: env.trustProxyHops > 0 ? (_address: string, hop: number) => hop < env.trustProxyHops : false,
   });
 
   const authSecret =
@@ -90,7 +90,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   // Antes das rotas: o Fastify só herda o tratador já definido.
-  app.setErrorHandler(async (error, request, reply) => {
+  app.setErrorHandler(async (error: FastifyError, request, reply) => {
     if (error instanceof ZodError) {
       return reply.status(400).send({
         error: 'VALIDATION_ERROR',

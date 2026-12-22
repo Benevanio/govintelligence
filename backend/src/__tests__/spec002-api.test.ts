@@ -14,7 +14,10 @@ jest.mock('../database/prisma', () => ({
     municipality: {
       findFirst: jest.fn(async ({ where }: Args) => (where.ibgeCode === '2805604' || where.id === 'mun-1' ? CITY : null)),
     },
-    fiscalReport: { findMany: jest.fn(async () => []) },
+    fiscalReport: {
+      findMany: jest.fn(async () => []),
+      aggregate: jest.fn(async () => ({ _count: 0, _max: { collectedAt: null, updatedAt: null } })),
+    },
     procurement: { findMany: jest.fn(async () => procurements) },
     contract: {
       findMany: jest.fn(async () => contracts),
@@ -29,6 +32,10 @@ jest.mock('../database/prisma', () => ({
         { id: 's1', name: 'PESSOA FÍSICA', document: '52998224725' },
         { id: 's2', name: 'EMPRESA LTDA', document: '10319517000100' },
       ]),
+    },
+    supplierSanction: {
+      findMany: jest.fn(async ({ where }: Args) => (where.document.in as string[]).map((document) => (
+        { document, registry: 'CEIS', sanctionType: 'Impedimento', organ: 'CGU', startDate: null, endDate: null, sourceUrl: null, rawData: { scope: 'Nacional' } }))),
     },
     publicAssetRecord: {
       findMany: jest.fn(async () => [...records.values()].filter((r) => String(r.externalId).includes('#'))),
@@ -73,6 +80,8 @@ describe('/api/citizen', () => {
     expect(items[0].document).toBe('10319517000100');
     expect(items[1].document).toBe('***.982.247-**');
     expect(totalValue).toBe(100);
+    expect(items[0].sanctions).toMatchObject([{ registry: 'CEIS', scope: 'Nacional' }]);
+    expect(items[1].sanctions).toEqual([]);
   });
 
   it('valida parâmetros e recusa busca por CPF', async () => {
