@@ -163,13 +163,36 @@ bloqueio: apoio é voluntário, ponto.
 
 ## Prints
 
-Prints reais das telas (dashboard, municípios, catálogo, busca,
-apoie/sobre) ficam em [`docs/screenshots/`](docs/screenshots/README.md).
-Na rodada da Fase 6 o ambiente de implementação não tinha navegador
-headless funcional nem Docker para subir a stack, então **nenhum print
-foi publicado em vez de publicar mockup** — as instruções de captura
-estão naquela pasta e os prints entram assim que forem capturados da
-stack real com dados coletados.
+Telas reais de **Porto da Folha (SE)**, com os dados oficiais coletados em
+22/12/2026.
+
+**Escolha da cidade, sem login**
+
+![Página inicial com Sergipe selecionado e Porto da Folha na lista](docs/screenshots/inicio.png)
+
+**Resumo: quanto foi gasto e em quê**
+
+![Resumo de Porto da Folha: R$ 124,5 milhões pagos em 2026, até outubro, com a educação em primeiro lugar](docs/screenshots/resumo.png)
+
+**Gastos: reservado, entregue e pago**
+
+![Gastos de 2026 separados em empenhado, liquidado e pago, com valores por área](docs/screenshots/gastos.png)
+
+**Contratos, com link para a fonte oficial**
+
+![Lista de contratos com um deles aberto, mostrando contratado, órgão, valor e vigência](docs/screenshots/contratos.png)
+
+**Políticos eleitos e gastos no mandato**
+
+![Prefeito e vice eleitos, segundo o TSE, e o total gasto pelo município em cada ano do mandato](docs/screenshots/politicos.png)
+
+**Veículos e máquinas**
+
+![Compra de duas ambulâncias com valor por unidade, fornecedor e órgão](docs/screenshots/veiculos.png)
+
+**No celular, em modo escuro**
+
+<img src="docs/screenshots/celular.png" alt="Resumo de Porto da Folha na tela do celular, em modo escuro" width="300">
 
 ## Como funciona / arquitetura
 
