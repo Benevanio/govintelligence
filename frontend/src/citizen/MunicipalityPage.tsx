@@ -159,10 +159,13 @@ export function Steps({ run }: { run: MappingRun }) {
 
 function Progress({ run }: { run: MappingRun }) {
   const current = run.steps.find((s) => s.status === 'running');
+  const started = run.steps.some((s) => s.status !== 'pending');
   return (
     <div className="mt-6 rounded-lg border border-brand-300 bg-brand-50 p-4 dark:border-brand-700 dark:bg-gray-800">
       <p role="status" className="font-semibold">
-        {run.status === 'pending'
+        {run.status === 'pending' && started
+          ? 'Contratos na fila: estamos terminando a busca de outros municípios'
+          : run.status === 'pending'
           ? 'Este município está na fila. A busca começa em instantes.'
           : 'Estamos buscando os dados oficiais deste município'}
       </p>
