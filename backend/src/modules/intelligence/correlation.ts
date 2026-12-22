@@ -79,6 +79,14 @@ export function pncpControlNumber(externalId: string | null, rawData: unknown): 
   return null;
 }
 
+/** Número de controle da compra que originou o contrato (não o do contrato). */
+export function pncpPurchaseControlNumber(rawData: unknown): string | null {
+  if (!rawData || typeof rawData !== 'object') return null;
+  const raw = rawData as Record<string, unknown>;
+  const value = raw.numeroControlePncpCompra ?? raw.numeroControlePNCPCompra;
+  return typeof value === 'string' && value ? value : null;
+}
+
 export function correlate(input: {
   contracts: ContractLike[];
   procurements: ProcurementLike[];
@@ -120,7 +128,9 @@ export function correlate(input: {
       }
     }
     if (!procurement) {
-      const control = pncpControlNumber(contract.externalId, contract.rawData);
+      const control =
+        pncpPurchaseControlNumber(contract.rawData) ??
+        pncpControlNumber(contract.externalId, contract.rawData);
       const byControl = control ? procurementByControl.get(control) : undefined;
       if (byControl) {
         procurement = byControl;

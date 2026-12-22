@@ -8,6 +8,10 @@ export async function contractsRoutes(app: FastifyInstance) {
       supplierId,
       status,
       search,
+      year,
+      organ,
+      sort,
+      flow,
       page = '1',
       limit = '20',
     } = req.query as Record<string, string>;
@@ -17,10 +21,16 @@ export async function contractsRoutes(app: FastifyInstance) {
     const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 20));
     const skip = (pageNum - 1) * limitNum;
 
+    const yearNum = /^\d{4}$/.test(year ?? '') ? Number(year) : undefined;
     const where = {
       ...(municipalityId && { municipalityId }),
       ...(supplierId && { supplierId }),
       ...(status && { status }),
+      ...(organ && { organ }),
+      ...(flow === 'expense' && { isRevenue: false }),
+      ...(yearNum && {
+        startDate: { gte: new Date(Date.UTC(yearNum, 0, 1)), lt: new Date(Date.UTC(yearNum + 1, 0, 1)) },
+      }),
       ...(search && {
         OR: [
           { contractNumber: { contains: search, mode: 'insensitive' as const } },
@@ -39,7 +49,10 @@ export async function contractsRoutes(app: FastifyInstance) {
           amendments: true,
           _count: { select: { amendments: true, payments: true } },
         },
-        orderBy: { startDate: 'desc' },
+        orderBy:
+          sort === 'value'
+            ? { currentValue: { sort: 'desc', nulls: 'last' } }
+            : { startDate: { sort: 'desc', nulls: 'last' } },
         skip,
         take: limitNum,
       }),
@@ -91,6 +104,7 @@ export async function contractsRoutes(app: FastifyInstance) {
         ...(municipalityId && { municipalityId }),
         amendments: { some: {} },
       },
+      take: 2000,
       include: {
         supplier: { select: { name: true } },
         amendments: true,

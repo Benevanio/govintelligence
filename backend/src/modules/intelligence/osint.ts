@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import * as cheerio from 'cheerio';
+import { parseHtml, textOf } from '../../lib/html';
 import Papa from 'papaparse';
 import { assertPublicHttpUrl, safeFetchOnce, SsrfBlockedError } from '../../lib/security/ssrf-guard';
 
@@ -227,9 +227,9 @@ export interface FetchedDocument {
 
 export function extractText(contentType: string, bytes: Buffer): string | null {
   if (contentType.includes('text/html')) {
-    const $ = cheerio.load(bytes.toString('utf8'));
-    $('script, style, noscript, iframe, object, embed').remove();
-    return $('body').text().replace(/\s+/g, ' ').trim().slice(0, 200_000) || null;
+    const root = parseHtml(bytes.toString('utf8'));
+    root.querySelectorAll('head, script, style, noscript, iframe, object, embed').forEach((el) => el.remove());
+    return textOf(root).slice(0, 200_000) || null;
   }
   if (contentType.startsWith('text/') || contentType.includes('application/json')) {
     return bytes.toString('utf8').slice(0, 200_000);

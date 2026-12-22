@@ -1,6 +1,7 @@
 jest.mock('../database/prisma', () => ({ prisma: {} }));
 
 import {
+  PNCP_MODALITIES,
   PncpAdapter,
   PncpFetcher,
   belongsToMunicipality,
@@ -35,7 +36,7 @@ const contaminada = {
 };
 
 describe('PNCP corrigido (validação ao vivo 2026-12-12)', () => {
-  it('varre modalidades 1-13 com codigoModalidadeContratacao e codigoMunicipioIbge, descarta contaminado e trata 204', async () => {
+  it('varre todas as modalidades com codigoModalidadeContratacao e codigoMunicipioIbge, descarta contaminado e trata 204', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const fetcher: PncpFetcher = async ({ params }) => {
       calls.push(params);
@@ -48,9 +49,9 @@ describe('PNCP corrigido (validação ao vivo 2026-12-12)', () => {
       year: 2026,
       months: [3],
     });
-    expect(calls).toHaveLength(13);
+    expect(calls).toHaveLength(PNCP_MODALITIES.length);
     expect(calls[0]).toMatchObject({
-      codigoModalidadeContratacao: 1,
+      codigoModalidadeContratacao: 6,
       codigoMunicipioIbge: '2805604',
     });
     expect(calls[0]).not.toHaveProperty('municipioIbge');

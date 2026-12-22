@@ -8,6 +8,8 @@ import { PncpAdapter } from '../../adapters/pncp.adapter';
 import { PortalError } from '../../lib/portal/portal-error';
 import { diffFields, recordChangeEvents } from '../change-events/change-events';
 
+const INTERRUPTED_AFTER_MS = 2 * 60 * 60 * 1000;
+
 export class CollectionWorker {
   private intervalId?: NodeJS.Timeout;
   private polling = false;
@@ -21,7 +23,20 @@ export class CollectionWorker {
     console.log(
       `[COLLECTION_WORKER] iniciado concurrency=${env.collection.concurrency} pollIntervalMs=${env.collection.pollIntervalMs}`
     );
+    void this.closeInterrupted().catch((err) => console.error('[COLLECTION_WORKER_ERROR]', err));
     void this.poll();
+  }
+
+  /** Processo encerrado no meio deixa a coleta "rodando" para sempre. */
+  private async closeInterrupted() {
+    await prisma.collection.updateMany({
+      where: { status: 'running', startedAt: { lt: new Date(Date.now() - INTERRUPTED_AFTER_MS) } },
+      data: {
+        status: 'error',
+        finishedAt: new Date(),
+        errorMessage: 'Coleta interrompida antes de terminar. Os registros já salvos foram mantidos.',
+      },
+    });
   }
 
   stop() {
@@ -95,6 +110,7 @@ export class CollectionWorker {
       // complementa o portal municipal (que nem sempre publica tudo).
       // Só roda com código IBGE, senão o filtro seria só por UF.
       const pncp = collection.municipality.ibgeCode ? new PncpAdapter() : null;
+      let pncpFailed = false;
       if (pncp) {
         try {
           const pncpProcurements = await pncp.collectProcurements(
@@ -104,6 +120,7 @@ export class CollectionWorker {
           await this.log(collectionId, 'info', `${pncpProcurements.length} contratações encontradas no PNCP`);
           procurements.push(...pncpProcurements);
         } catch (err) {
+          pncpFailed = true;
           await this.log(collectionId, 'warn', `Coleta PNCP (licitações) indisponível: ${err}`);
         }
       }
@@ -154,7 +171,13 @@ export class CollectionWorker {
         }
       }
 
+      const municipalityRef = {
+        ...collection.municipality,
+        organCnpjs: await this.syncOrgans(collection.municipalityId, procurements),
+      };
+
       let contractsNew = 0;
+      let contractsFound = 0;
       try {
         await this.updateProgress(collectionId, 60, 'Coletando contratos...');
         const contracts = await adapter.collectContracts(collection.municipality, collectOptions);
@@ -162,16 +185,18 @@ export class CollectionWorker {
         if (pncp) {
           try {
             const pncpContracts = await pncp.collectContracts(
-              collection.municipality,
+              municipalityRef,
               collectOptions
             );
             await this.log(collectionId, 'info', `${pncpContracts.length} contratos encontrados no PNCP`);
             contracts.push(...pncpContracts);
           } catch (err) {
+            pncpFailed = true;
             await this.log(collectionId, 'warn', `Coleta PNCP (contratos) indisponível: ${err}`);
           }
         }
 
+        contractsFound = contracts.length;
         await this.log(collectionId, 'info', `${contracts.length} contratos encontrados`);
 
         for (const contract of contracts) {
@@ -182,12 +207,19 @@ export class CollectionWorker {
                 })
               : null;
 
-            const { supplierName, supplierDocument, ...contractData } = contract;
+            const { supplierName, supplierDocument, procurementExternalId, ...contractData } = contract;
             const supplierId =
               contractData.supplierId ??
               (await this.upsertSupplier(supplierName, supplierDocument));
+            const procurement = procurementExternalId
+              ? await prisma.procurement.findFirst({
+                  where: { municipalityId: collection.municipalityId, externalId: procurementExternalId },
+                  select: { id: true },
+                })
+              : null;
             const data = {
               ...contractData,
+              ...(procurement ? { procurementId: procurement.id } : {}),
               ...(supplierId ? { supplierId } : {}),
               collectedAt: new Date(),
             };
@@ -213,13 +245,17 @@ export class CollectionWorker {
               await prisma.contract.update({ where: { id: existing.id }, data });
               recordsUpdated++;
             }
-          } catch {
+          } catch (err) {
             recordsError++;
+            await this.log(collectionId, 'error', `Erro ao salvar contrato ${contract.externalId ?? ''}: ${err}`);
           }
         }
       } catch (err) {
         await this.log(collectionId, 'warn', `Coleta de contratos não disponível: ${err}`);
       }
+
+      const warnings = pncp?.warnings ?? [];
+      for (const warning of warnings) await this.log(collectionId, 'warn', `PNCP parcial — ${warning}`);
 
       await prisma.source.create({
         data: {
@@ -227,10 +263,13 @@ export class CollectionWorker {
           type: capabilities.type,
           url: collection.municipality.transparencyPortalUrl,
           collectedAt: new Date(),
-          status: 'success',
+          status: pncpFailed ? 'error' : 'success',
+          errorMessage: pncpFailed ? 'PNCP não respondeu a toda a coleta; dados anteriores preservados.' : null,
           metadata: {
             procurements: procurements.length,
-            contracts: contractsNew,
+            contracts: contractsFound,
+            contractsNew,
+            warnings: warnings.length,
             year: collection.year,
             months: collection.months,
           },
@@ -239,14 +278,20 @@ export class CollectionWorker {
 
       await this.updateProgress(collectionId, 90, 'Finalizando...');
 
-      const totalFound = procurements.length;
+      const totalFound = procurements.length + contractsFound;
+      const partial = pncpFailed || warnings.length > 0;
 
       await prisma.collection.update({
         where: { id: collectionId },
         data: {
           status: 'done',
           progress: 100,
-          currentStep: 'Concluído',
+          currentStep: partial ? 'Concluído com falhas na fonte' : 'Concluído',
+          errorMessage: partial
+            ? pncpFailed
+              ? 'O PNCP não respondeu a parte da coleta. Os dados já armazenados foram mantidos.'
+              : `${warnings.length} consulta(s) ao PNCP sem resposta. O que chegou foi salvo.`
+            : null,
           recordsFound: totalFound,
           recordsNew,
           recordsUpdated,
@@ -303,6 +348,33 @@ export class CollectionWorker {
     }
   }
 
+  /** Registra os órgãos municipais vistos nas licitações e devolve os CNPJs conhecidos. */
+  private async syncOrgans(
+    municipalityId: string,
+    procurements: Array<{ rawData?: Record<string, unknown>; sourceUrl?: string }>
+  ): Promise<string[]> {
+    const seen = new Map<string, { name: string; sourceUrl?: string }>();
+    for (const { rawData, sourceUrl } of procurements) {
+      const organ = rawData?.orgaoEntidade as { cnpj?: string; razaoSocial?: string } | undefined;
+      if (organ?.cnpj && organ.razaoSocial && !seen.has(organ.cnpj)) {
+        seen.set(organ.cnpj, { name: organ.razaoSocial, sourceUrl });
+      }
+    }
+    for (const [cnpj, { name, sourceUrl }] of seen) {
+      const data = { name, type: organType(name), sourceUrl, collectedAt: new Date() };
+      await prisma.organUnit.upsert({
+        where: { municipalityId_cnpj: { municipalityId, cnpj } },
+        update: data,
+        create: { municipalityId, cnpj, ...data },
+      });
+    }
+    const known = await prisma.organUnit.findMany({
+      where: { municipalityId, cnpj: { not: null } },
+      select: { cnpj: true },
+    });
+    return known.map((o) => o.cnpj as string);
+  }
+
   private async upsertSupplier(
     name?: string,
     document?: string
@@ -345,4 +417,13 @@ export class CollectionWorker {
     });
     console.log(`[Collection ${collectionId.slice(0, 8)}] [${level.toUpperCase()}] ${message}`);
   }
+}
+
+export function organType(name: string): string {
+  const plain = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/\bcamara\b/.test(plain)) return 'camara';
+  if (/\bfundo\b/.test(plain)) return 'fundo';
+  if (/^(municipio|prefeitura)\b/.test(plain)) return 'prefeitura';
+  if (/\b(autarquia|instituto|servico autonomo|saae)\b/.test(plain)) return 'autarquia';
+  return 'outro';
 }

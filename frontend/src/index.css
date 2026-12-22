@@ -20,6 +20,15 @@
   .badge-red { @apply badge bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200; }
   .badge-green { @apply badge bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200; }
   .badge-gray { @apply badge bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300; }
+  .citizen { @apply text-base leading-relaxed text-gray-900 dark:text-gray-100; }
+  .citizen :focus-visible { outline: 3px solid theme('colors.brand.500'); outline-offset: 2px; }
+  .citizen main:focus-visible { outline: none; }
+  .citizen summary { list-style: none; }
+  .citizen summary::-webkit-details-marker { display: none; }
+  .citizen-link { @apply text-brand-700 dark:text-brand-300 underline underline-offset-2; }
+  .citizen-button { @apply inline-flex items-center justify-center min-h-[48px] bg-brand-800 text-white px-5 py-2 rounded-lg font-semibold hover:bg-brand-700 disabled:opacity-60 dark:bg-brand-600 dark:hover:bg-brand-700; }
+  .citizen-button-secondary { @apply inline-flex items-center justify-center min-h-[48px] px-5 py-2 rounded-lg font-semibold border border-gray-400 dark:border-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50; }
+  .citizen-input { @apply block w-full min-h-[48px] border border-gray-500 dark:border-gray-400 rounded-lg px-3 py-2 text-base bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 disabled:bg-gray-100 dark:disabled:bg-gray-700; }
   .table-header { @apply text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-4 py-3; }
   .table-cell { @apply px-4 py-3 text-sm text-gray-700 dark:text-gray-300; }
   .sidebar-link { @apply flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100 transition-colors; }

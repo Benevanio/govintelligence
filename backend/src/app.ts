@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { ZodError } from 'zod';
 import { corsOrigins, env, resolveAuthSecret } from './config/env';
 import { PortalError } from './lib/portal/portal-error';
+import { redactForPublic } from './lib/privacy';
 import { authPlugin, type AuthPluginOptions } from './modules/auth/auth.plugin';
 import { authRoutes } from './modules/auth/auth.routes';
 import { prismaAuthStore } from './modules/auth/auth.store';
@@ -30,6 +31,7 @@ import { analysisRoutes } from './modules/analysis/analysis.routes';
 import { dashboardRoutes } from './modules/dashboard/dashboard.routes';
 import { settingsRoutes } from './modules/settings/settings.routes';
 import { territorialRoutes } from './modules/territorial/territorial.routes';
+import { citizenRoutes } from './modules/citizen/citizen.routes';
 import { mappingRoutes } from './modules/mapping/mapping.routes';
 
 export interface BuildAppOptions {
@@ -59,7 +61,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         : randomUUID();
     },
     maxParamLength: 200,
-    trustProxy: env.trustProxyHops > 0 ? env.trustProxyHops : false,
+    trustProxy: env.trustProxyHops > 0 ? (_address: string, hop: number) => hop < env.trustProxyHops : false,
   });
 
   const authSecret =
@@ -86,6 +88,42 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     secret: authSecret,
     rateLimit: { ...env.rateLimit, ...options.rateLimit },
   });
+
+  // Antes das rotas: o Fastify só herda o tratador já definido.
+  app.setErrorHandler(async (error: FastifyError, request, reply) => {
+    if (error instanceof ZodError) {
+      return reply.status(400).send({
+        error: 'VALIDATION_ERROR',
+        message: 'Dados inválidos na requisição',
+        issues: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+
+    if (error instanceof PortalError) {
+      request.log.warn({ portal: error.toJSON() }, 'Falha ao acessar portal');
+      return reply.status(502).send({
+        error: error.code,
+        message: error.message,
+        portal: error.portal,
+        endpoint: error.endpoint,
+        durationMs: Math.round(error.durationMs),
+        correlationId: error.correlationId,
+      });
+    }
+
+    const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
+    if (status >= 500) request.log.error({ err: error }, 'Erro não tratado');
+
+    return reply.status(status).send({
+      error: status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR',
+      message: status >= 500 && env.isProduction ? 'Erro interno no servidor' : error.message,
+    });
+  });
+
+  // Dado pessoal sai minimizado para quem não opera a plataforma.
+  app.addHook('preSerialization', async (req, _reply, payload) =>
+    req.authUser?.role === 'admin' || req.authUser?.role === 'analyst' ? payload : redactForPublic(payload)
+  );
 
   await app.register(healthRoutes);
   await app.register(authRoutes, {
@@ -117,6 +155,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(settingsRoutes, { prefix: '/api/settings' });
   await app.register(territorialRoutes, { prefix: '/api/territorial' });
   await app.register(mappingRoutes, { prefix: '/api/mapping' });
+  await app.register(citizenRoutes, { prefix: '/api/citizen' });
 
   app.setNotFoundHandler(async (request, reply) =>
     reply.status(404).send({
@@ -124,36 +163,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       message: `Rota não encontrada: ${request.method} ${request.url}`,
     })
   );
-
-  app.setErrorHandler(async (error, request, reply) => {
-    if (error instanceof ZodError) {
-      return reply.status(400).send({
-        error: 'VALIDATION_ERROR',
-        message: 'Dados inválidos na requisição',
-        issues: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
-      });
-    }
-
-    if (error instanceof PortalError) {
-      request.log.warn({ portal: error.toJSON() }, 'Falha ao acessar portal');
-      return reply.status(502).send({
-        error: error.code,
-        message: error.message,
-        portal: error.portal,
-        endpoint: error.endpoint,
-        durationMs: Math.round(error.durationMs),
-        correlationId: error.correlationId,
-      });
-    }
-
-    const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
-    if (status >= 500) request.log.error({ err: error }, 'Erro não tratado');
-
-    return reply.status(status).send({
-      error: status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR',
-      message: status >= 500 && env.isProduction ? 'Erro interno no servidor' : error.message,
-    });
-  });
 
   return app;
 }

@@ -8,7 +8,7 @@ describe('Fase 5 — dashboard agregador', () => {
     });
     expect(f.state).toBe('SE');
     expect(f.source).toBe('pncp');
-    expect(f.from?.getFullYear()).toBe(2026);
+    expect(f.from?.getUTCFullYear()).toBe(2026);
   });
 
   it('rejeita período invertido, data inválida e UF inválida', () => {

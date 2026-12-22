@@ -73,7 +73,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
       apiByStatus, openIncidents, openAlerts, recentDocuments, recentChanges,
     ] = await Promise.all([
       prisma.contract.aggregate({
-        where: { ...inScope, ...sourceWhere, ...dateRange('startDate') },
+        where: { ...inScope, isRevenue: false, ...sourceWhere, ...dateRange('startDate') },
         _count: true, _sum: { currentValue: true, initialValue: true },
       }),
       prisma.procurement.count({ where: { ...inScope, ...sourceWhere, ...dateRange('publicationDate') } }),

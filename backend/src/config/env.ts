@@ -149,7 +149,7 @@ export const env = {
     loginPerIp: int('RATE_LIMIT_LOGIN_PER_IP', 10),
     loginWindowMs: int('RATE_LIMIT_LOGIN_WINDOW_MS', 15 * 60_000),
     // Disparo público de mapeamento: teto próprio por IP (sem login).
-    mappingPerIp: int('RATE_LIMIT_MAPPING_PER_IP', 10),
+    mappingPerIp: int('RATE_LIMIT_MAPPING_PER_IP', 30),
     mappingWindowMs: int('RATE_LIMIT_MAPPING_WINDOW_MS', 60 * 60_000),
   },
 } as const;

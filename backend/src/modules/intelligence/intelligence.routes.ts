@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../../database/prisma';
+import { looksLikeCpf } from '../../lib/privacy';
 import { env } from '../../config/env';
 import {
   googleCseProvider,
@@ -347,6 +348,7 @@ export async function searchRoutes(app: FastifyInstance) {
     try {
       query = normalizeSearchQuery(q ?? '');
       types = parseSearchTypes(type);
+      if (looksLikeCpf(query)) throw new Error('Por proteção de dados, não é possível buscar por CPF.');
     } catch (err) {
       return reply.status(400).send({ error: 'VALIDATION_ERROR', message: (err as Error).message });
     }
@@ -355,20 +357,20 @@ export async function searchRoutes(app: FastifyInstance) {
     const queries: Record<SearchType, () => Promise<SearchHit[]>> = {
       procurement: () =>
         prisma.$queryRaw<SearchHit[]>`
-          SELECT 'procurement' AS type, id,
+          SELECT 'procurement' AS type, t.id, m.city, m.state, m."ibgeCode",
                  coalesce(object, "processNumber", 'Licitação') AS title,
                  organ AS snippet, "sourceUrl" AS "sourceUrl", "collectedAt" AS "collectedAt",
                  ts_rank(search_vector, websearch_to_tsquery('portuguese', ${query})) AS rank
-          FROM procurements
+          FROM procurements t JOIN municipalities m ON m.id = t."municipalityId"
           WHERE search_vector @@ websearch_to_tsquery('portuguese', ${query})
           ORDER BY rank DESC LIMIT ${take}`,
       contract: () =>
         prisma.$queryRaw<SearchHit[]>`
-          SELECT 'contract' AS type, id,
+          SELECT 'contract' AS type, t.id, m.city, m.state, m."ibgeCode",
                  coalesce(object, "contractNumber", 'Contrato') AS title,
                  organ AS snippet, "sourceUrl" AS "sourceUrl", "collectedAt" AS "collectedAt",
                  ts_rank(search_vector, websearch_to_tsquery('portuguese', ${query})) AS rank
-          FROM contracts
+          FROM contracts t JOIN municipalities m ON m.id = t."municipalityId"
           WHERE search_vector @@ websearch_to_tsquery('portuguese', ${query})
           ORDER BY rank DESC LIMIT ${take}`,
       supplier: () =>

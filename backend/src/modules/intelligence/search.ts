@@ -17,6 +17,9 @@ export interface SearchHit {
   sourceUrl: string | null;
   collectedAt: Date | string | null;
   rank: number;
+  city?: string;
+  state?: string;
+  ibgeCode?: string | null;
 }
 
 /** Valida/normaliza a consulta do usuário (websearch_to_tsquery faz o parse seguro). */

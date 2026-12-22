@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { ensureSanctionsSchedule } from './modules/intelligence/sanctions.service';
 import { buildApp } from './app';
 import { env } from './config/env';
 import { prisma } from './database/prisma';
@@ -6,7 +7,7 @@ import { closeRedis, getRedis } from './lib/redis';
 import { CollectionWorker } from './modules/collections/collection.worker';
 import { ScheduleWorker } from './modules/schedules/schedule.service';
 import { bootTerritorialAutoSync } from './modules/territorial/auto-sync';
-import { resumePendingMappings } from './modules/mapping/mapping.service';
+import { ensureRefreshSchedule, resumePendingMappings } from './modules/mapping/mapping.service';
 import { ensureCatalogSeeded } from './modules/catalog/catalog.seed-data';
 import { seedOsintQueries } from './modules/intelligence/osint.seed-data';
 
@@ -47,6 +48,10 @@ async function bootstrap() {
   void seedOsintQueries().catch((err) =>
     app?.log.warn({ err }, 'Falha ao semear consultas OSINT no boot'));
   bootTerritorialAutoSync(app.log);
+  void ensureRefreshSchedule().catch((err) =>
+    app?.log.warn({ err }, 'Falha ao garantir a atualização periódica'));
+  void ensureSanctionsSchedule().catch((err) =>
+    app?.log.warn({ err }, 'Falha ao garantir a busca diária de sanções'));
   // Mapeamentos interrompidos por restart voltam à fila sozinhos.
   void resumePendingMappings().catch((err) => app?.log.warn({ err }, 'Falha ao retomar mapeamentos pendentes'));
 }

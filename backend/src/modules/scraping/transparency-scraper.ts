@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import * as cheerio from 'cheerio';
 import { prisma } from '../../database/prisma';
+import { parseHtml, textOf } from '../../lib/html';
 import {
   fetchDiscoveredDocument,
   documentUrlHash,
@@ -63,35 +63,32 @@ export interface ScrapedRow { cells: string[]; link?: string }
 
 /** Linhas de tabela HTML (parser genérico dos portais municipais comuns). */
 export function extractTableRows(html: string): ScrapedRow[] {
-  const $ = cheerio.load(html);
   const rows: ScrapedRow[] = [];
-  $('table tbody tr, table tr').each((_, el) => {
-    const cells = $(el).find('td').map((__, td) => $(td).text().replace(/\s+/g, ' ').trim()).get();
-    if (cells.length < 2 || cells.every((c) => !c)) return;
-    const href = $(el).find('a[href]').first().attr('href');
-    rows.push({ cells, link: href });
-  });
+  for (const tr of parseHtml(html).querySelectorAll('table tr')) {
+    const cells = tr.querySelectorAll('td').map(textOf);
+    if (cells.length < 2 || cells.every((c) => !c)) continue;
+    rows.push({ cells, link: tr.querySelector('a[href]')?.getAttribute('href') });
+  }
   return rows;
 }
 
 /** Links de seção pública a partir da página inicial do portal. */
 export function extractSectionLinks(html: string, baseUrl: string): { url: string; section: SourceSection }[] {
-  const $ = cheerio.load(html);
   const seen = new Set<string>();
   const out: { url: string; section: SourceSection }[] = [];
-  $('a[href]').each((_, el) => {
-    const href = $(el).attr('href');
-    if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:')) return;
+  for (const link of parseHtml(html).querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:')) continue;
     let url: URL;
-    try { url = new URL(href, baseUrl); } catch { return; }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
-    const section = classifySection(`${url.pathname} ${$(el).text()}`);
-    if (section === 'outro') return;
+    try { url = new URL(href, baseUrl); } catch { continue; }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+    const section = classifySection(`${url.pathname} ${textOf(link)}`);
+    if (section === 'outro') continue;
     const key = url.toString();
-    if (seen.has(key)) return;
+    if (seen.has(key)) continue;
     seen.add(key);
     out.push({ url: key, section });
-  });
+  }
   return out.slice(0, 24);
 }
 
@@ -184,10 +181,16 @@ async function upsertProcurements(
   let saved = 0;
   for (const row of rows.slice(0, 200)) {
     const [processNumber, object] = [row.cells[0], row.cells.find((c) => c.length > 15) ?? row.cells[1]];
-    if (!processNumber || !object) continue;
-    const externalId = `SCRAPER-${createHash('sha256').update(`${sourceUrl}|${row.cells.join('|')}`).digest('hex').slice(0, 24)}`;
+    // Tabela qualquer não é licitação: exige número/ano do processo.
+    if (!object || !/\d+\s*[/-]\s*(19|20)\d{2}\b/.test(processNumber ?? '')) continue;
+    // Sem o status: mudança de situação atualiza o registro, não cria outro.
+    const externalId = `SCRAPER-${createHash('sha256').update(`${new URL(sourceUrl).hostname}|${processNumber}|${object}`).digest('hex').slice(0, 24)}`;
+    const known = await prisma.procurement.findFirst({
+      where: { municipalityId, collectionMethod: 'scraper_portal_transparencia', processNumber, object },
+      select: { externalId: true },
+    });
     await prisma.procurement.upsert({
-      where: { municipalityId_externalId: { municipalityId, externalId } },
+      where: { municipalityId_externalId: { municipalityId, externalId: known?.externalId ?? externalId } },
       update: { object, status: row.cells[row.cells.length - 1] || undefined, collectedAt: new Date() },
       create: {
         municipalityId, externalId, processNumber, object,

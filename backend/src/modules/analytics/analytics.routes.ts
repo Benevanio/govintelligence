@@ -43,6 +43,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
         by: ['supplierId'],
         where: {
           ...(municipalityId && { municipalityId }),
+          isRevenue: false,
           supplierId: { not: null },
         },
       }),
@@ -101,6 +102,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
     const contracts = await prisma.contract.findMany({
       where: {
         ...(municipalityId && { municipalityId }),
+        isRevenue: false,
         supplierId: { not: null },
       },
       // Agregação: só os campos usados (sem rawData) p/ não carregar a tabela inteira.
@@ -235,7 +237,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
           }),
           prisma.contract.groupBy({
             by: ['supplierId'],
-            where: { municipalityId: id, supplierId: { not: null } },
+            where: { municipalityId: id, isRevenue: false, supplierId: { not: null } },
           }),
         ]);
 

@@ -69,6 +69,7 @@ export class TransparencyAnalyzer {
     const contracts = await this.prisma.contract.findMany({
       where: {
         municipalityId,
+        isRevenue: false,
         supplierId: { not: null },
       },
       include: {
@@ -715,6 +716,7 @@ export class TransparencyAnalyzer {
         by: ['supplierId'],
         where: {
           municipalityId,
+          isRevenue: false,
           supplierId: {
             not: null,
           },

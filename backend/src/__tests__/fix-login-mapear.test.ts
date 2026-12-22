@@ -69,7 +69,9 @@ jest.mock('../database/prisma', () => ({
 
 import { buildApp } from '../app';
 import {
+  MAPPING_STEPS,
   getMappingRun,
+  resumePendingMappings,
   setMappingDepsForTests,
   startMapping,
   type MappingDeps,
@@ -84,6 +86,8 @@ const okDeps = (): MappingDeps => ({
   collection: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   transparencyPortal: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   siconfi: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
+  officials: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
+  assets: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   ibgePopulation: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   healthChecks: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   correlation: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
@@ -147,6 +151,29 @@ describe('mapeamento sem login — serviço', () => {
     await waitFor(() => db.runs[1].status === 'completed');
   });
 
+  it('coleta longa de outros municípios não atrasa os gastos de quem chega depois', async () => {
+    let release = () => undefined as void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const deps = okDeps();
+    deps.collection = jest.fn(async () => { await blocked; return { status: 'done' as const, detail: 'ok' }; });
+    setMappingDepsForTests(deps);
+    const ids = ['fila-1', 'fila-2', 'fila-3'];
+    db.runs.push(...ids.map((id, i) => ({ id, seq: 100 + i, municipalityId: 'mun-1', status: 'pending', createdAt: new Date() })));
+    db.steps.push(...ids.flatMap((runId) => MAPPING_STEPS.map((s, position) => (
+      { id: `${runId}-${s.key}`, runId, key: s.key, label: s.label, position, status: 'pending' }))));
+    const status = (runId: string, key: string) => db.steps.find((s) => s.runId === runId && s.key === key)?.status;
+
+    await resumePendingMappings();
+    await waitFor(() => status('fila-3', 'officials') === 'done');
+    expect(status('fila-3', 'siconfi')).toBe('done');
+    expect(status('fila-3', 'collection')).toBe('pending');
+    expect(deps.collection).toHaveBeenCalledTimes(2);
+
+    release();
+    await waitFor(() => ids.every((id) => db.runs.find((r) => r.id === id)?.status === 'completed'));
+    expect(deps.siconfi).toHaveBeenCalledTimes(3);
+  });
+
   it('posição na fila é declarada para execução pendente', async () => {
     db.runs.push(
       { id: 'run-a', seq: 90, municipalityId: 'mun-1', status: 'pending', createdAt: new Date() },
@@ -169,7 +196,7 @@ describe('mapeamento sem login — HTTP', () => {
       headers: { 'user-agent': 'VisitanteTeste/1.0' },
     });
     expect(res.statusCode).toBe(201);
-    expect(res.json().steps).toHaveLength(8);
+    expect(res.json().steps).toHaveLength(MAPPING_STEPS.length);
 
     const audit = audits.find((a) => a.action === 'mapping.public_start');
     expect(audit).toBeDefined();

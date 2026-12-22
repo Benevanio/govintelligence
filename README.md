@@ -105,6 +105,21 @@ Isso é **pelo menos R$ 5,71 milhões só em shows** — cerca de
 É exatamente esse tipo de levantamento — com fonte, processo e valor —
 que o GovIntelligence automatiza.
 
+## Para quem só quer consultar
+
+Abra o site, escolha o estado e o município. Não precisa de cadastro. A página
+do município mostra, em linguagem simples:
+
+- quanto foi gasto e em quais áreas;
+- contratos, licitações e fornecedores;
+- quem foi eleito para a prefeitura e a câmara;
+- valor dos bens e compras de veículos, máquinas e equipamentos;
+- a fonte oficial e a data de cada informação, e o que ainda não existe.
+
+No primeiro acesso a um município, a busca nas fontes começa sozinha. Os gastos
+costumam aparecer em menos de um minuto; contratos podem levar vários minutos,
+e mais nas capitais. As ferramentas técnicas continuam em **Mais dados**.
+
 ## O que ele faz
 
 - **Catálogo de APIs governamentais**: fontes oficiais (PNCP, SICONFI/
@@ -148,13 +163,36 @@ bloqueio: apoio é voluntário, ponto.
 
 ## Prints
 
-Prints reais das telas (dashboard, municípios, catálogo, busca,
-apoie/sobre) ficam em [`docs/screenshots/`](docs/screenshots/README.md).
-Na rodada da Fase 6 o ambiente de implementação não tinha navegador
-headless funcional nem Docker para subir a stack, então **nenhum print
-foi publicado em vez de publicar mockup** — as instruções de captura
-estão naquela pasta e os prints entram assim que forem capturados da
-stack real com dados coletados.
+Telas reais de **Porto da Folha (SE)**, com os dados oficiais coletados em
+22/12/2026.
+
+**Escolha da cidade, sem login**
+
+![Página inicial com Sergipe selecionado e Porto da Folha na lista](docs/screenshots/inicio.png)
+
+**Resumo: quanto foi gasto e em quê**
+
+![Resumo de Porto da Folha: R$ 124,5 milhões pagos em 2026, até outubro, com a educação em primeiro lugar](docs/screenshots/resumo.png)
+
+**Gastos: reservado, entregue e pago**
+
+![Gastos de 2026 separados em empenhado, liquidado e pago, com valores por área](docs/screenshots/gastos.png)
+
+**Contratos, com link para a fonte oficial**
+
+![Lista de contratos com um deles aberto, mostrando contratado, órgão, valor e vigência](docs/screenshots/contratos.png)
+
+**Políticos eleitos e gastos no mandato**
+
+![Prefeito e vice eleitos, segundo o TSE, e o total gasto pelo município em cada ano do mandato](docs/screenshots/politicos.png)
+
+**Veículos e máquinas**
+
+![Compra de duas ambulâncias com valor por unidade, fornecedor e órgão](docs/screenshots/veiculos.png)
+
+**No celular, em modo escuro**
+
+<img src="docs/screenshots/celular.png" alt="Resumo de Porto da Folha na tela do celular, em modo escuro" width="300">
 
 ## Como funciona / arquitetura
 
@@ -211,7 +249,13 @@ Depois crie o admin (sem senha padrão) e rode a primeira coleta.
 [`docs/OPERACAO.md`](docs/OPERACAO.md) +
 `docker compose -f docker-compose.prod.yml up -d --build`.
 
-Testes: `npm test` (Jest, backend) · build: `npm run build`.
+Testes: `npm test` (Jest, backend) · build: `npm run build`. Estratégia e
+resultados em [`docs/TESTES.md`](docs/TESTES.md).
+
+Documentação: [inventário](docs/INVENTARIO.md) ·
+[integrações e cobertura](docs/INTEGRACOES.md) ·
+[regras de negócio](docs/REGRAS-DE-NEGOCIO.md) ·
+[especificações](docs/specs/README.md) · [decisões](docs/decisoes/README.md).
 
 ## Fases
 

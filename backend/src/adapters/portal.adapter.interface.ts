@@ -36,6 +36,8 @@ export interface MunicipalityRef {
   state: string;
   ibgeCode?: string | null;
   cnpj?: string | null;
+  /** CNPJs de outros órgãos municipais (fundos, câmara, autarquias). */
+  organCnpjs?: string[];
   transparencyPortalUrl?: string | null;
 }
 
@@ -90,6 +92,8 @@ export interface ProcurementData {
   sourceUrl?: string;
   externalId?: string;
   rawData?: Record<string, unknown>;
+  collectionMethod?: string;
+  contentHash?: string;
 }
 
 export interface ContractData {
@@ -105,9 +109,15 @@ export interface ContractData {
   startDate?: Date;
   endDate?: Date;
   status?: string;
+  /** Contrato em que o município recebe dinheiro (campo `receita` do PNCP). */
+  isRevenue?: boolean;
+  /** externalId da licitação de origem; o worker resolve o vínculo. */
+  procurementExternalId?: string;
   sourceUrl?: string;
   externalId?: string;
   rawData?: Record<string, unknown>;
+  collectionMethod?: string;
+  contentHash?: string;
 }
 
 export interface PaymentData {

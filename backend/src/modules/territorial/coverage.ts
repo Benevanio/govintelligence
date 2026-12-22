@@ -148,6 +148,14 @@ export async function recomputeCoverage(municipalityId: string): Promise<Coverag
     .filter((d): d is Date => !!d)
     .sort((a, b) => b.getTime() - a.getTime())[0];
 
+  // Bases nacionais também são fontes do município quando já trouxeram dado dele.
+  const [procurement, contract, fiscal] = await Promise.all([
+    prisma.procurement.findFirst({ where: { municipalityId }, select: { collectedAt: true } }),
+    prisma.contract.findFirst({ where: { municipalityId }, select: { collectedAt: true } }),
+    prisma.fiscalReport.findFirst({ where: { municipalityId }, select: { collectedAt: true } }),
+  ]);
+  const national = [procurement ?? contract, fiscal].filter((r) => r !== null).length;
+
   const evidence: CoverageEvidence = {
     territorialRegistered: Boolean(
       (municipality as Record<string, unknown>).territorialSyncedAt || municipality.ibgeCode
@@ -158,18 +166,18 @@ export async function recomputeCoverage(municipalityId: string): Promise<Coverag
     transparencyIdentified:
       identifiedKinds.has('transparencia') || Boolean(municipality.transparencyPortalUrl),
     diarioIdentified: identifiedKinds.has('diario_oficial'),
-    procurementsIdentified: identifiedKinds.has('licitacoes'),
-    contractsIdentified: identifiedKinds.has('contratos'),
-    apisIdentified: identifiedKinds.has('api') || Boolean(municipality.apiUrl),
+    procurementsIdentified: identifiedKinds.has('licitacoes') || procurement !== null,
+    contractsIdentified: identifiedKinds.has('contratos') || contract !== null,
+    apisIdentified: identifiedKinds.has('api') || Boolean(municipality.apiUrl) || national > 0,
     courtIdentified: verifiedKinds.has('tribunal_justica') || districtLinks.length > 0,
     districtIdentified: districtLinks.length > 0,
-    sourcesAvailable: sources.filter((s) => s.status !== 'nonexistent').length,
-    sourcesIntegrated: integrated.length,
-    sourcesWorking: working.length,
+    sourcesAvailable: sources.filter((s) => s.status !== 'nonexistent').length + national,
+    sourcesIntegrated: integrated.length + national,
+    sourcesWorking: working.length + national,
     sourcesPendingValidation: sources.filter((s) => s.status === 'pending_validation').length,
     allSourcesUnavailable:
-      sources.length > 0 && sources.every((s) => s.status === 'unavailable'),
-    sourceNonexistent: sources.length > 0 && sources.every((s) => s.status === 'nonexistent'),
+      national === 0 && sources.length > 0 && sources.every((s) => s.status === 'unavailable'),
+    sourceNonexistent: national === 0 && sources.length > 0 && sources.every((s) => s.status === 'nonexistent'),
     lastCollectionAt: lastCollected ?? null,
     lastVerificationAt: lastChecked ?? null,
   };
