@@ -242,6 +242,7 @@ export async function municipalitiesRoutes(app: FastifyInstance) {
       prisma.procurement.aggregate({
         where: {
           municipalityId: id,
+          isRevenue: false,
           ...(yearFilter !== undefined && {
             year: yearFilter,
           }),

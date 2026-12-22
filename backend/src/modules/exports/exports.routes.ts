@@ -44,6 +44,7 @@ export async function exportsRoutes(app: FastifyInstance) {
       { header: 'Valor Homologado (R$)', key: 'awardedValue', width: 22 },
       { header: 'Fornecedor(es)', key: 'suppliers', width: 40 },
       { header: 'Fonte', key: 'sourceUrl', width: 50 },
+      { header: 'Dinheiro', key: 'flow', width: 14 },
     ];
 
     const headerRow = sheet.getRow(1);
@@ -54,6 +55,7 @@ export async function exportsRoutes(app: FastifyInstance) {
 
     for (const item of items) {
       sheet.addRow({
+        flow: item.isRevenue ? 'Entra' : 'Sai',
         city: item.municipality.city,
         state: item.municipality.state,
         processNumber: item.processNumber || 'N/D',
@@ -115,7 +117,7 @@ export async function exportsRoutes(app: FastifyInstance) {
     const headers = [
       'Município', 'Estado', 'Nº Processo', 'Ano', 'Mês', 'Modalidade',
       'Órgão', 'Objeto', 'Data Publicação', 'Situação',
-      'Valor Estimado', 'Valor Homologado', 'Fornecedores', 'Fonte',
+      'Valor Estimado', 'Valor Homologado', 'Fornecedores', 'Fonte', 'Dinheiro',
     ];
 
     const rows = items.map((item) => [
@@ -133,6 +135,7 @@ export async function exportsRoutes(app: FastifyInstance) {
       item.awardedValue ? Number(item.awardedValue).toFixed(2) : '',
       `"${item.suppliers.map((s) => maskEmbeddedCpf(s.supplier.name)).join('; ')}"`,
       item.sourceUrl || '',
+      item.isRevenue ? 'Entra' : 'Sai',
     ]);
 
     const csv = [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n');
@@ -158,6 +161,7 @@ export async function exportsRoutes(app: FastifyInstance) {
       }),
       prisma.procurement.aggregate({
         where: {
+          isRevenue: false,
           ...(municipalityId && { municipalityId }),
           ...(year && { year: parseInt(year) }),
         },

@@ -62,7 +62,7 @@ export function Contracts() {
                     </td>
                     <td className="table-cell"><StatusBadge status={c.status} /></td>
                     <td className="table-cell text-right"><Currency value={c.initialValue} className="text-xs" /></td>
-                    <td className="table-cell text-right"><Currency value={c.currentValue} className="text-xs font-semibold" /></td>
+                    <td className="table-cell text-right"><Currency value={c.currentValue} className="text-xs font-semibold" />{c.isRevenue && <span className="block text-xs">O município recebe</span>}</td>
                     <td className="table-cell text-center">
                       {(c.amendmentCount || 0) > 0 ? (
                         <span className="badge-orange">{c.amendmentCount}</span>

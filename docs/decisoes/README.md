@@ -89,3 +89,11 @@ empresas. A tela informa que constar no cadastro não torna o contrato irregular
 
 Cada tela reprocessava milhares de linhas do SICONFI. O resultado fica em
 memória e a chave é a data da última coleta, então dado novo aparece na hora.
+
+## 16. Receita registrada como despesa no PNCP
+
+O campo `receita` só existe em contratos e às vezes vem errado. A regra em
+`lib/revenue.ts` lê o objeto e só aceita redação inequívoca: "contratação de
+patrocínio" e contratação de leiloeiro continuam como gasto. Licitação cujos
+contratos são todos de receita segue os contratos. `revenueBasis` guarda o motivo.
+Limite: redações diferentes das previstas ainda podem escapar.

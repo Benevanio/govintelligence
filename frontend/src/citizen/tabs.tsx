@@ -130,15 +130,25 @@ function Stage({ term, official, value, text }: { term: string; official?: strin
 }
 
 interface ContractRow {
-  id: string; contractNumber: string | null; object: string | null; organ: string | null; isRevenue: boolean;
+  id: string; contractNumber: string | null; object: string | null; organ: string | null; isRevenue: boolean; revenueBasis: string | null;
   initialValue: string | null; currentValue: string | null; startDate: string | null; endDate: string | null;
   sourceUrl: string | null; collectedAt: string | null; supplier: { name: string; document: string | null } | null;
 }
 interface ProcurementRow {
-  id: string; processNumber: string | null; object: string | null; organ: string | null; modality: string | null; status: string | null;
+  id: string; processNumber: string | null; object: string | null; organ: string | null; modality: string | null; status: string | null; isRevenue: boolean; revenueBasis: string | null;
   estimatedValue: string | null; awardedValue: string | null; publicationDate: string | null; sourceUrl: string | null; collectedAt: string | null;
 }
 const num = (v: string | null) => (v == null ? null : Number(v));
+
+function IncomingMoney({ item }: { item: { isRevenue: boolean; revenueBasis: string | null } }) {
+  if (!item.isRevenue) return null;
+  return (
+    <p>
+      <strong>Aqui o município recebe o dinheiro.</strong> Por isso o valor não entra na soma de contratos nem de fornecedores.
+      {item.revenueBasis === 'text' && ' O PNCP não marca isso como receita: a classificação é nossa, pelo texto do documento.'}
+    </p>
+  );
+}
 
 function SearchForm({ label, onSearch }: { label: string; onSearch: (v: string) => void }) {
   const [text, setText] = useState('');
@@ -250,7 +260,8 @@ export function ContractsTab() {
             {isContracts
               ? (q.data.items as ContractRow[]).map((c) => (
                 <Entry key={c.id} title={readable(c.object) || 'Objeto não informado'} value={money(num(c.currentValue) ?? num(c.initialValue))}
-                  meta={`${properName(c.supplier?.name) || 'Fornecedor não informado'}, ${day(c.startDate)}${c.isRevenue ? '. Contrato de receita: o município recebe' : ''}`}>
+                  meta={`${properName(c.supplier?.name) || 'Fornecedor não informado'}, ${day(c.startDate)}${c.isRevenue ? '. O município recebe' : ''}`}>
+                  <IncomingMoney item={c} />
                   <Facts rows={[
                     ['Número', c.contractNumber ?? 'não informado'], ['Contratado', properName(c.supplier?.name) || 'não informado'],
                     ['CNPJ ou CPF', c.supplier?.document ?? 'não informado'], ['Órgão', properName(c.organ) || 'não informado'],
@@ -262,7 +273,8 @@ export function ContractsTab() {
               ))
               : (q.data.items as ProcurementRow[]).map((p) => (
                 <Entry key={p.id} title={readable(p.object) || 'Objeto não informado'} value={money(num(p.awardedValue) ?? num(p.estimatedValue))}
-                  meta={`${p.modality ?? 'Modalidade não informada'}, ${day(p.publicationDate)}`}>
+                  meta={`${p.modality ?? 'Modalidade não informada'}, ${day(p.publicationDate)}${p.isRevenue ? '. O município recebe' : ''}`}>
+                  <IncomingMoney item={p} />
                   <Facts rows={[
                     ['Número', p.processNumber ?? 'não informado'], ['Órgão', properName(p.organ) || 'não informado'], ['Situação', p.status ?? 'não informada'],
                     ['Valor previsto', money(num(p.estimatedValue))], ['Valor do resultado', money(num(p.awardedValue))], ['Consultado em', dayLocal(p.collectedAt)],

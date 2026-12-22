@@ -5,6 +5,7 @@ import { collectionQueue } from './collection.queue';
 import { PortoDaFolhaAdapter } from '../../adapters/porto-da-folha.adapter';
 import { GenericMunicipalAdapter } from '../../adapters/generic-municipal.adapter';
 import { PncpAdapter } from '../../adapters/pncp.adapter';
+import { revenueFields } from '../../lib/revenue';
 import { PortalError } from '../../lib/portal/portal-error';
 import { diffFields, recordChangeEvents } from '../change-events/change-events';
 
@@ -141,7 +142,8 @@ export class CollectionWorker {
             : null;
 
           const { supplierName, supplierDocument, ...procData } = proc;
-          const data = { ...procData, collectedAt: new Date() };
+          const revenue = revenueFields(proc);
+          const data = { ...procData, ...(revenue.isRevenue && revenue), collectedAt: new Date() };
           if (existing) {
             await recordChangeEvents({
               municipalityId: collection.municipalityId,
@@ -219,6 +221,7 @@ export class CollectionWorker {
               : null;
             const data = {
               ...contractData,
+              ...revenueFields(contractData),
               ...(procurement ? { procurementId: procurement.id } : {}),
               ...(supplierId ? { supplierId } : {}),
               collectedAt: new Date(),
@@ -253,6 +256,12 @@ export class CollectionWorker {
       } catch (err) {
         await this.log(collectionId, 'warn', `Coleta de contratos não disponível: ${err}`);
       }
+
+      await prisma.$executeRaw`
+        UPDATE procurements p SET "isRevenue" = true, "revenueBasis" = 'contract'
+         WHERE p."municipalityId" = ${collection.municipalityId} AND NOT p."isRevenue"
+           AND EXISTS (SELECT 1 FROM contracts c WHERE c."procurementId" = p.id AND c."isRevenue")
+           AND NOT EXISTS (SELECT 1 FROM contracts c WHERE c."procurementId" = p.id AND NOT c."isRevenue")`;
 
       const warnings = pncp?.warnings ?? [];
       for (const warning of warnings) await this.log(collectionId, 'warn', `PNCP parcial — ${warning}`);

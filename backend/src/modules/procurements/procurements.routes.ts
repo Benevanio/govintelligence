@@ -84,6 +84,7 @@ export async function procurementsRoutes(app: FastifyInstance) {
     const items = await prisma.procurement.groupBy({
       by: ['modality'],
       where: {
+        isRevenue: false,
         ...(municipalityId && { municipalityId }),
         ...(year && { year: parseInt(year) }),
         modality: { not: null },
@@ -102,6 +103,7 @@ export async function procurementsRoutes(app: FastifyInstance) {
     const items = await prisma.procurement.groupBy({
       by: ['month', 'year'],
       where: {
+        isRevenue: false,
         ...(municipalityId && { municipalityId }),
         ...(year && { year: parseInt(year) }),
       },

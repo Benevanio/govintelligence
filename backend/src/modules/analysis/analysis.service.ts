@@ -49,6 +49,7 @@ async function contractRecord(id: string): Promise<ContextRecord | null> {
       object: c.object,
       initialValue: num(c.initialValue),
       currentValue: num(c.currentValue),
+      municipalityReceives: c.isRevenue,
       startDate: iso(c.startDate),
       endDate: iso(c.endDate),
       status: c.status,
@@ -187,7 +188,7 @@ async function municipalityContext(municipalityId: string, limit: number): Promi
       collectedAt: iso(c.collectedAt),
       text: JSON.stringify({
         object: c.object, organ: c.organ, currentValue: num(c.currentValue),
-        status: c.status, supplier: c.supplier,
+        status: c.status, supplier: c.supplier, municipalityReceives: c.isRevenue,
       }),
     })),
     ...procurements.map((p) => ({
@@ -201,6 +202,7 @@ async function municipalityContext(municipalityId: string, limit: number): Promi
       text: JSON.stringify({
         object: p.object, modality: p.modality, status: p.status,
         estimatedValue: num(p.estimatedValue), awardedValue: num(p.awardedValue),
+        municipalityReceives: p.isRevenue,
       }),
     })),
     ...fiscal,

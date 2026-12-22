@@ -105,7 +105,7 @@ export function Procurements() {
                     <td className="table-cell text-xs text-gray-500">{formatDate(p.publicationDate)}</td>
                     <td className="table-cell"><StatusBadge status={p.status} /></td>
                     <td className="table-cell text-right"><Currency value={p.estimatedValue} className="text-xs" /></td>
-                    <td className="table-cell text-right"><Currency value={p.awardedValue} className="text-xs font-semibold" /></td>
+                    <td className="table-cell text-right"><Currency value={p.awardedValue} className="text-xs font-semibold" />{p.isRevenue && <span className="block text-xs">O município recebe</span>}</td>
                     <td className="table-cell">
                       {p.sourceUrl && (
                         <a href={p.sourceUrl} target="_blank" rel="noreferrer" className="text-blue-500 hover:text-blue-700">

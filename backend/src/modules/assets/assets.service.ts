@@ -70,7 +70,7 @@ export async function syncAssetRecords(
   for (const procurement of procurements) {
     if (NOT_EFFECTIVE.test(procurement.status ?? '')) continue;
     const found = classifyAsset(procurement.object, procurement.modality);
-    if (!found) continue;
+    if (!found || (procurement.isRevenue && found.nature !== 'disposal')) continue;
     const base = procurementRecord(procurement, found);
 
     if (found.nature === 'acquisition') {

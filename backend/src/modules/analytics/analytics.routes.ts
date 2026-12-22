@@ -19,6 +19,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
     ] = await Promise.all([
       prisma.procurement.aggregate({
         where: {
+          isRevenue: false,
           ...(municipalityId && { municipalityId }),
           ...(yearFilter && { year: yearFilter }),
         },
@@ -50,6 +51,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
       prisma.procurement.groupBy({
         by: ['modality'],
         where: {
+          isRevenue: false,
           ...(municipalityId && { municipalityId }),
           ...(yearFilter && { year: yearFilter }),
           modality: { not: null },
@@ -60,6 +62,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
       prisma.procurement.groupBy({
         by: ['month', 'year'],
         where: {
+          isRevenue: false,
           ...(municipalityId && { municipalityId }),
           ...(yearFilter && { year: yearFilter }),
         },
@@ -226,7 +229,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
 
         const [procurements, contracts, payments, suppliers] = await Promise.all([
           prisma.procurement.aggregate({
-            where: { municipalityId: id },
+            where: { municipalityId: id, isRevenue: false },
             _count: true,
             _sum: { awardedValue: true },
           }),

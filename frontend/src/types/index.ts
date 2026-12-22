@@ -20,6 +20,7 @@ export interface Municipality {
 
 export interface Procurement {
   id: string;
+  isRevenue?: boolean;
   municipalityId: string;
   processNumber?: string;
   year?: number;
@@ -51,6 +52,7 @@ export interface Supplier {
 
 export interface Contract {
   id: string;
+  isRevenue?: boolean;
   municipalityId: string;
   contractNumber?: string;
   supplierId?: string;

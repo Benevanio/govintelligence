@@ -110,6 +110,8 @@ model Procurement {
   status            String?
   estimatedValue    Decimal?  @db.Decimal(15, 2)
   awardedValue      Decimal?  @db.Decimal(15, 2)
+  isRevenue         Boolean   @default(false) // o município recebe; nunca soma como gasto
+  revenueBasis      String?   // text (redação do objeto), contract (contratos ligados)
   sourceUrl         String?
   externalId        String?
   rawData           Json?
@@ -177,6 +179,7 @@ model Contract {
   endDate        DateTime?
   status         String?   // active, expired, terminated
   isRevenue      Boolean   @default(false) // contrato em que o município recebe; nunca soma como gasto
+  revenueBasis   String?   // source (PNCP), text (redação do objeto)
   sourceUrl      String?
   externalId     String?
   rawData        Json?

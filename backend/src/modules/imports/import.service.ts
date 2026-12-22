@@ -4,6 +4,7 @@ import fs from 'fs';
 import { createHash } from 'crypto';
 import { prisma } from '../../database/prisma';
 import { diffFields, recordChangeEvents } from '../change-events/change-events';
+import { revenueFields } from '../../lib/revenue';
 
 interface ImportOptions {
   municipalityId: string;
@@ -276,6 +277,7 @@ export class ImportService {
     await prisma.procurement.create({
       data: {
         municipalityId,
+        ...revenueFields({ object: String(data.object || ''), modality: String(data.modality || '') }),
         processNumber: String(data.processNumber || ''),
         object: String(data.object || ''),
         modality: String(data.modality || ''),
@@ -306,6 +308,7 @@ export class ImportService {
     await prisma.contract.create({
       data: {
         municipalityId,
+        ...revenueFields({ object: String(data.object || '') }),
         contractNumber: String(data.processNumber || ''),
         object: String(data.object || ''),
         initialValue: this.parseValue(data.estimatedValue),

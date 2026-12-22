@@ -52,10 +52,8 @@ export function MunicipalityDetail() {
   const m = municipality.data;
   const contractItems: Any[] = contracts.data?.items ?? contracts.data ?? [];
   const procurementItems: Any[] = procurements.data?.items ?? procurements.data ?? [];
-  const rankingItems: Any[] = Array.isArray(ranking.data) ? ranking.data : ranking.data?.items ?? [];
-  const totalContracted = contractItems.reduce(
-    (acc, c) => acc + (c.currentValue != null ? Number(c.currentValue) : 0), 0
-  );
+  const rankingItems: Any[] = ranking.data?.ranking ?? [];
+  const totalContracted = Number(ranking.data?.totalValue ?? 0);
   const perCapita = m.population && totalContracted > 0 ? totalContracted / m.population : null;
 
   const coverage = territorial.data?.coverage;
@@ -108,7 +106,7 @@ export function MunicipalityDetail() {
       </div>
       {perCapita != null && (
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          Contratado per capita (contratos listados): <strong>{formatCurrency(perCapita)}</strong>
+          Contratado por habitante (soma dos contratos com fornecedor): <strong>{formatCurrency(perCapita)}</strong>
         </p>
       )}
       <section className="card p-5" aria-label="Fontes oficiais e pendências">
@@ -171,7 +169,7 @@ export function MunicipalityDetail() {
                 <li key={c.id} className="text-sm border-b border-gray-100 dark:border-gray-700 pb-2">
                   <strong>{c.object || c.contractNumber || 'Contrato'}</strong>
                   <div className="text-xs text-gray-500">
-                    {formatCurrency(c.currentValue != null ? Number(c.currentValue) : null)} ·{' '}
+                    {formatCurrency(c.currentValue != null ? Number(c.currentValue) : null)}{c.isRevenue && ' (o município recebe)'} ·{' '}
                     {c.supplier?.name ?? 'fornecedor não informado'} · {formatDate(c.startDate)} a {formatDate(c.endDate)} ·{' '}
                     coletado {formatDateTime(c.collectedAt)} · <SourceLink url={c.sourceUrl} />
                   </div>

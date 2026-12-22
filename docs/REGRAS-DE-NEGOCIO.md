@@ -52,3 +52,6 @@ O que foi testado e como está em [TESTES.md](TESTES.md).
 25. Na prefeitura, vale a eleição mais recente: a suplementar substitui a chapa
     anterior.
 26. Estatal do estado não é gasto do município, mesmo que o PNCP diga que é.
+27. Patrocínio recebido, venda da folha a um banco, uso pago de espaço público e
+    venda de bens são dinheiro que entra: não somam como gasto, mesmo que o PNCP
+    os registre como despesa. A tela avisa quando a classificação é nossa.

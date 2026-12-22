@@ -88,7 +88,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
         where: { ...inScope, ...sourceWhere, ...dateRange('startDate') },
         select: {
           id: true, contractNumber: true, object: true, organ: true,
-          currentValue: true, initialValue: true, startDate: true, status: true,
+          currentValue: true, initialValue: true, isRevenue: true, startDate: true, status: true,
           sourceUrl: true, collectionMethod: true, collectedAt: true,
           municipality: { select: { id: true, city: true, state: true } },
           supplier: { select: { id: true, name: true, document: true } },

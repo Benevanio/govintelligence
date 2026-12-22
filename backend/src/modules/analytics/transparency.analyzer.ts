@@ -178,6 +178,7 @@ export class TransparencyAnalyzer {
     const contracts = await this.prisma.contract.findMany({
       where: {
         municipalityId,
+        isRevenue: false,
         amendments: {
           some: {},
         },
@@ -280,6 +281,7 @@ export class TransparencyAnalyzer {
       where: {
         municipalityId,
         modalityCode: 'IN',
+        isRevenue: false,
       },
       orderBy: {
         publicationDate: 'desc',
@@ -339,6 +341,7 @@ export class TransparencyAnalyzer {
       where: {
         municipalityId,
         modalityCode: 'DL',
+        isRevenue: false,
       },
       orderBy: {
         publicationDate: 'desc',
@@ -630,6 +633,7 @@ export class TransparencyAnalyzer {
       await this.prisma.procurement.findMany({
         where: {
           municipalityId,
+          isRevenue: false,
           object: {
             not: null,
           },

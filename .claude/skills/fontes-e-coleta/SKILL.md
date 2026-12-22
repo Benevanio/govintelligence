@@ -24,7 +24,8 @@ Leia também `docs/INTEGRACOES.md` (mapa das fontes) e `docs/REGRAS-DE-NEGOCIO.m
 - PNCP: `codigoMunicipioIbge` é onde fica o comprador, não o ente. Filtre
   `orgaoEntidade.esferaId`.
 - PNCP: `/contratos` só filtra por `cnpjOrgao`; fundos e câmara têm CNPJ próprio.
-- PNCP: contrato com `receita: true` é dinheiro que entra.
+- PNCP: contrato com `receita: true` é dinheiro que entra. O campo falha e não
+  existe em licitação; a regra de texto está em `lib/revenue.ts`.
 - SICONFI: `cod_conta` não identifica a linha. Use conta e rótulo também.
 - SICONFI: o bimestre em curso ainda não foi publicado. Tente do atual para trás.
 - SICONFI: despesa intraorçamentária fica fora do total.

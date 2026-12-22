@@ -3,6 +3,7 @@ jest.mock('../database/prisma', () => ({ prisma: {} }));
 import { belongsToMunicipality } from '../adapters/pncp.adapter';
 import { parseHtml, textOf } from '../lib/html';
 import { redactForPublic } from '../lib/privacy';
+import { revenueFields } from '../lib/revenue';
 import { isStateCompany } from '../lib/state-organ';
 import { currentElected } from '../modules/citizen/citizen.service';
 import { parseSanctions } from '../modules/intelligence/sanctions.service';
@@ -73,5 +74,33 @@ describe('leitor de HTML', () => {
     const root = parseHtml('<table><tr><td>Preg&atilde;o  1</td></tr></table><script>alert(1)</script>');
     expect(textOf(root.querySelector('td'))).toBe('Pregão 1');
     expect(textOf(root)).not.toContain('alert');
+  });
+});
+
+describe('dinheiro que o município recebe', () => {
+  it.each([
+    'CHAMAMENTO PÚBLICO TEM POR OBJETO A CAPTAÇÃO DE RECURSOS FINANCEIROS POR MEIO DA AQUISIÇÃO DE COTAS DE PATROCÍNIO',
+    'CREDENCIAMENTO DE EMPRESAS PÚBLICAS E PRIVADAS PARA AQUISIÇÃO DE COTAS DE PATROCÍNIO PARA O FORRÓ CAJU 2025',
+    'Contratação de instituição financeira para explorar, com exclusividade, a gestão da folha de pagamento',
+    'PERMISSÃO ONEROSA DE ÁREAS PÚBLICAS EM PRAÇAS E QUIOSQUES DE ALVENARIA',
+    '[LICITANET] - Constitui objeto da presente licitação a alienação, por lotes, de bens móveis inservíveis',
+  ])('entra: %s', (object) => {
+    expect(revenueFields({ object })).toEqual({ isRevenue: true, revenueBasis: 'text' });
+  });
+
+  it.each([
+    'CONTRATAÇÃO DE PATROCÍNIO DA EXPO VERÃO 2027',
+    'AQUISIÇÃO DE COTAS DE PATROCÍNIO DO CONGRESSO DE MUNICÍPIOS',
+    'CONTRATAÇÃO DE LEILOEIRO OFICIAL PARA CONDUÇÃO DE LEILÕES PÚBLICOS PARA ALIENAÇÃO ONEROSA DE BENS MÓVEIS',
+    'PRESTAÇÃO DE SERVIÇOS PELO BANESE DE ARRECADAÇÃO DE MULTAS',
+    'CONTRATAÇÃO DE EMPRESA PARA CONCESSÃO DE LICENÇA DE USO DE SISTEMA',
+    'Contratação de serviços financeiros como folha de pagamento',
+  ])('sai: %s', (object) => {
+    expect(revenueFields({ object })).toEqual({ isRevenue: false, revenueBasis: null });
+  });
+
+  it('a marcação da fonte e a modalidade leilão também valem', () => {
+    expect(revenueFields({ object: 'Serviços', isRevenue: true }).revenueBasis).toBe('source');
+    expect(revenueFields({ object: 'Veículos', modality: 'Leilão - Eletrônico' }).isRevenue).toBe(true);
   });
 });

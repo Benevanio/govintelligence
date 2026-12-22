@@ -192,7 +192,7 @@ export function Dashboard() {
                         {c.municipality.city}/{c.municipality.state}
                       </Link>{' '}· {c.object || c.contractNumber || 'Contrato'}
                       <div className="text-xs text-gray-500">
-                        {formatCurrency(c.currentValue != null ? Number(c.currentValue) : null)} ·{' '}
+                        {formatCurrency(c.currentValue != null ? Number(c.currentValue) : null)}{c.isRevenue && ' (o município recebe)'} ·{' '}
                         {c.supplier?.name ?? 'fornecedor não informado'} · início {formatDate(c.startDate)} ·{' '}
                         coletado {formatDateTime(c.collectedAt)} via {c.collectionMethod ?? 'fonte não informada'} ·{' '}
                         <SourceLink url={c.sourceUrl} />
