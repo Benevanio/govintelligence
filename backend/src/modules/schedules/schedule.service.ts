@@ -2,7 +2,8 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../database/prisma';
 import { runApiHealthCheck } from '../catalog/api-health.service';
 import { collectIbgeMunicipality } from '../integrations/ibge.service';
-import { collectSiconfiReport, FiscalReportType } from '../integrations/siconfi.service';
+import { refreshStaleMappings } from '../mapping/mapping.service';
+import { collectLatestRreo, collectSiconfiReport, FiscalReportType } from '../integrations/siconfi.service';
 import { generateReport } from '../analysis/analysis.service';
 import { syncTerritorialBase } from '../territorial/ibge-territorial';
 import { enqueueDiscovery, processDiscoveryQueue } from '../territorial/discovery';
@@ -17,8 +18,8 @@ import { enqueueDiscovery, processDiscoveryQueue } from '../territorial/discover
  * em lastError, nunca escondido.
  */
 
-export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge' | 'report' | 'territorial_sync' | 'discovery';
-export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge', 'report', 'territorial_sync', 'discovery'];
+export type ScheduleKind = 'collection' | 'health_check' | 'siconfi' | 'ibge' | 'report' | 'territorial_sync' | 'discovery' | 'mapping_refresh';
+export const SCHEDULE_KINDS: ScheduleKind[] = ['collection', 'health_check', 'siconfi', 'ibge', 'report', 'territorial_sync', 'discovery', 'mapping_refresh'];
 export const CLAIM_STALE_MS = 30 * 60 * 1000;
 
 export function nextRunAfter(from: Date, intervalMinutes: number): Date {
@@ -67,6 +68,8 @@ export const defaultExecutor: ScheduleExecutor = async (schedule) => {
     return `territorial:${result.municipalitiesFromSource}`;
   }
 
+  if (kind === 'mapping_refresh') return `refresh:${await refreshStaleMappings()}`;
+
   if (kind === 'discovery') {
     if (schedule.municipalityId) await enqueueDiscovery(schedule.municipalityId as string);
     const run = await processDiscoveryQueue({
@@ -104,6 +107,15 @@ export const defaultExecutor: ScheduleExecutor = async (schedule) => {
 
   if (kind === 'siconfi') {
     const now = new Date();
+    if ((params.type ?? 'RREO') === 'RREO' && typeof params.period !== 'number') {
+      const latest = await collectLatestRreo({
+        municipalityId: municipality.id,
+        ibgeCode: municipality.ibgeCode,
+        year: typeof params.year === 'number' ? params.year : now.getUTCFullYear(),
+        fromPeriod: 6,
+      });
+      return latest ? 'success' : 'skipped:not_published';
+    }
     await collectSiconfiReport({
       municipalityId: municipality.id,
       ibgeCode: municipality.ibgeCode,
@@ -153,7 +165,7 @@ export async function runDueSchedules(
         data: {
           lastRunAt: now,
           nextRunAt: nextRunAfter(now, schedule.intervalMinutes),
-          lastStatus: status.startsWith('skipped') ? 'skipped' : 'success',
+          lastStatus: status.startsWith('skipped') ? 'skipped' : status === 'error' ? 'error' : 'success',
           lastError: null,
           claimToken: null,
           claimedAt: null,

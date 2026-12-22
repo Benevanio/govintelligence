@@ -47,6 +47,7 @@ export function requiredAccess(method: string, rawPath: string): Access {
     '/api/analysis/ai',
     '/api/settings/public',
     '/api/territorial', // painel nacional: leitura pública (Seção 20)
+    '/api/citizen', // visão do município para o cidadão
     '/api/mapping', // progresso do mapeamento: leitura pública
   ];
   if (read && publicReadPrefixes.some((p) => path === p || path.startsWith(`${p}/`))) {

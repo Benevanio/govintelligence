@@ -69,6 +69,7 @@ jest.mock('../database/prisma', () => ({
 
 import { buildApp } from '../app';
 import {
+  MAPPING_STEPS,
   getMappingRun,
   setMappingDepsForTests,
   startMapping,
@@ -84,6 +85,8 @@ const okDeps = (): MappingDeps => ({
   collection: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   transparencyPortal: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   siconfi: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
+  officials: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
+  assets: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   ibgePopulation: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   healthChecks: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   correlation: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
@@ -169,7 +172,7 @@ describe('mapeamento sem login — HTTP', () => {
       headers: { 'user-agent': 'VisitanteTeste/1.0' },
     });
     expect(res.statusCode).toBe(201);
-    expect(res.json().steps).toHaveLength(8);
+    expect(res.json().steps).toHaveLength(MAPPING_STEPS.length);
 
     const audit = audits.find((a) => a.action === 'mapping.public_start');
     expect(audit).toBeDefined();

@@ -81,6 +81,8 @@ const okDeps = (): MappingDeps => ({
   collection: jest.fn(async () => ({ status: 'done' as const, detail: '71 licitações' })),
   transparencyPortal: jest.fn(async () => ({ status: 'done' as const, detail: 'Portal: 12 registros' })),
   siconfi: jest.fn(async () => ({ status: 'done' as const, detail: 'DCA coletado' })),
+  officials: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
+  assets: jest.fn(async () => ({ status: 'done' as const, detail: 'ok' })),
   ibgePopulation: jest.fn(async () => ({ status: 'done' as const, detail: '27.345 habitantes' })),
   healthChecks: jest.fn(async () => ({ status: 'done' as const, detail: 'PNCP no ar' })),
   correlation: jest.fn(async () => ({ status: 'done' as const, detail: '10 vínculos' })),
@@ -104,11 +106,11 @@ beforeEach(() => {
 afterAll(() => setMappingDepsForTests(null));
 
 describe('mapeamento completo — um botão, progresso real', () => {
-  it('inicia com as 7 etapas em português simples e conclui todas', async () => {
+  it('inicia com as etapas em português simples e conclui todas', async () => {
     const { run, alreadyRunning } = await startMapping('mun-1', 'user-1');
     expect(alreadyRunning).toBe(false);
     expect(run.steps.map((s) => s.key)).toEqual(MAPPING_STEPS.map((s) => s.key));
-    expect(run.steps[0].label).toContain('Procurar fontes oficiais');
+    expect(run.steps[0].label).toContain('gastos declarados ao Tesouro');
 
     await waitFor(() => db.runs[0].status === 'completed');
     const latest = await getLatestMappingRun('mun-1');
@@ -119,7 +121,7 @@ describe('mapeamento completo — um botão, progresso real', () => {
   it('clique repetido devolve a mesma execução (idempotente)', async () => {
     const deps = okDeps();
     let release!: () => void;
-    deps.discovery = jest.fn(() => new Promise((resolve) => {
+    deps.siconfi = jest.fn(() => new Promise((resolve) => {
       release = () => resolve({ status: 'done' as const, detail: 'ok' });
     }));
     setMappingDepsForTests(deps);

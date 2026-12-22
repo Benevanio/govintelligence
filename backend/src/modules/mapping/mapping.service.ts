@@ -3,8 +3,10 @@ import { prisma } from '../../database/prisma';
 import { tdb } from '../territorial/db';
 import { enqueueDiscovery, runDiscoveryJob } from '../territorial/discovery';
 import { recomputeCoverage } from '../territorial/coverage';
-import { collectSiconfiReport } from '../integrations/siconfi.service';
+import { collectLatestRreo, collectSiconfiReport, fillMunicipalityCnpjs } from '../integrations/siconfi.service';
 import { collectIbgeMunicipality } from '../integrations/ibge.service';
+import { syncElectedOfficials, TSE_ELECTION_YEAR } from '../officials/tse.service';
+import { syncAssetRecords } from '../assets/assets.service';
 import { runApiHealthCheck } from '../catalog/api-health.service';
 import { recalculateCorrelations } from '../intelligence/intelligence.service';
 import { collectionQueue } from '../collections/collection.queue';
@@ -70,14 +72,17 @@ function cooldownFor(
   };
 }
 
+/** Primeiro o que responde às perguntas do cidadão; por último o que é técnico. */
 export const MAPPING_STEPS = [
-  { key: 'discovery', label: 'Procurar fontes oficiais (prefeitura, câmara, transparência…)' },
-  { key: 'collection', label: 'Coletar licitações e contratos (PNCP)' },
-  { key: 'transparency_portal', label: 'Buscar no Portal da Transparência e fontes públicas (scraper)' },
-  { key: 'siconfi', label: 'Buscar dados fiscais (SICONFI/Tesouro)' },
-  { key: 'ibge_population', label: 'Atualizar população (IBGE)' },
+  { key: 'siconfi', label: 'Buscar os gastos declarados ao Tesouro Nacional' },
+  { key: 'ibge_population', label: 'Atualizar a população (IBGE)' },
+  { key: 'officials', label: 'Buscar os políticos eleitos (TSE)' },
+  { key: 'collection', label: 'Buscar licitações e contratos (PNCP)' },
+  { key: 'assets', label: 'Identificar compras de veículos, máquinas e equipamentos' },
+  { key: 'correlation', label: 'Ligar contratos, licitações e fornecedores' },
+  { key: 'discovery', label: 'Procurar sites oficiais do município' },
+  { key: 'transparency_portal', label: 'Consultar o Portal da Transparência do município' },
   { key: 'health_checks', label: 'Verificar se as fontes estão no ar' },
-  { key: 'correlation', label: 'Cruzar contratos, licitações e fornecedores' },
   { key: 'coverage', label: 'Atualizar o nível de cobertura do município' },
 ] as const;
 
@@ -103,11 +108,15 @@ export interface MappingDeps {
   collection(m: MunicipalityLite): Promise<StepOutcome>;
   transparencyPortal(m: MunicipalityLite): Promise<StepOutcome>;
   siconfi(m: MunicipalityLite): Promise<StepOutcome>;
+  officials(m: MunicipalityLite): Promise<StepOutcome>;
+  assets(m: MunicipalityLite): Promise<StepOutcome>;
   ibgePopulation(m: MunicipalityLite): Promise<StepOutcome>;
   healthChecks(m: MunicipalityLite): Promise<StepOutcome>;
   correlation(m: MunicipalityLite): Promise<StepOutcome>;
   coverage(m: MunicipalityLite): Promise<StepOutcome>;
 }
+
+const OFFICIALS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -132,23 +141,35 @@ async function discoveryStep(m: MunicipalityLite): Promise<StepOutcome> {
 }
 
 async function collectionStep(m: MunicipalityLite): Promise<StepOutcome> {
+  // Sem CNPJ não há consulta de contratos no PNCP. Falha aqui não impede as licitações.
+  if (!m.cnpj) await fillMunicipalityCnpjs().catch((err) => console.warn('[MAPPING] CNPJ não resolvido:', err));
   const now = new Date();
-  const months = Array.from({ length: now.getMonth() + 1 }, (_, i) => i + 1);
+  const outcomes: StepOutcome[] = [];
+  for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
+    const lastMonth = year === now.getFullYear() ? now.getMonth() + 1 : 12;
+    outcomes.push(await collectYear(m, year, lastMonth));
+  }
+  return { ...outcomes[0], detail: outcomes.map((o) => o.detail).join(' ') };
+}
+
+async function collectYear(m: MunicipalityLite, year: number, lastMonth: number): Promise<StepOutcome> {
+  const months = Array.from({ length: lastMonth }, (_, i) => i + 1);
   const collection = await prisma.collection.create({
-    data: { municipalityId: m.id, year: now.getFullYear(), months, status: 'pending', progress: 0 },
+    data: { municipalityId: m.id, year, months, status: 'pending', progress: 0 },
   });
   collectionQueue.add(collection.id);
   // A coleta roda no worker existente; aqui acompanhamos até terminar
-  // (teto declarado de 10 min) para o progresso ser real, não otimista.
-  const deadline = Date.now() + 10 * 60 * 1000;
+  // (teto declarado de 20 min) para o progresso ser real, não otimista.
+  const deadline = Date.now() + 20 * 60 * 1000;
   for (;;) {
     const current = await prisma.collection.findUnique({ where: { id: collection.id } });
     if (!current) throw new Error('Coleta desapareceu durante o mapeamento.');
     if (current.status === 'done') {
       return {
         status: 'done',
-        detail: `${current.recordsFound} licitação(ões) encontrada(s), ${current.recordsNew} registro(s) novo(s)` +
-          (current.recordsError > 0 ? `, ${current.recordsError} com erro` : '') + '.',
+        detail: `${year}: ${current.recordsFound} licitações e contratos encontrados, ${current.recordsNew} novos` +
+          (current.recordsError > 0 ? `, ${current.recordsError} com erro` : '') + '.' +
+          (current.errorMessage ? ` ${current.errorMessage}` : ''),
         result: {
           collectionId: collection.id,
           recordsFound: current.recordsFound,
@@ -162,7 +183,7 @@ async function collectionStep(m: MunicipalityLite): Promise<StepOutcome> {
       throw new Error(current.errorMessage ?? 'A coleta falhou sem detalhe registrado.');
     }
     if (Date.now() > deadline) {
-      throw new Error('A coleta não terminou em 10 minutos (worker de coleta está rodando?). Ela continua na fila; tente retomar o mapeamento depois.');
+      throw new Error('A coleta não terminou em 20 minutos (worker de coleta está rodando?). Ela continua na fila; tente retomar o mapeamento depois.');
     }
     await sleep(2000);
   }
@@ -185,35 +206,81 @@ async function siconfiStep(m: MunicipalityLite): Promise<StepOutcome> {
   if (!m.ibgeCode) {
     return { status: 'unavailable', detail: 'Município sem código IBGE: SICONFI não pode ser consultado.' };
   }
-  const year = new Date().getFullYear();
-  const attempts: { type: 'RREO' | 'RGF' | 'DCA'; year: number; period?: number; power?: string; label: string }[] = [
-    { type: 'DCA', year: year - 1, label: `DCA ${year - 1}` },
-    { type: 'RREO', year, period: Math.min(6, Math.ceil((new Date().getMonth() + 1) / 2)), label: `RREO ${year}` },
-    { type: 'RREO', year: year - 1, period: 6, label: `RREO ${year - 1}` },
-    { type: 'RGF', year: year - 1, period: 3, power: 'E', label: `RGF ${year - 1}` },
+  const ibgeCode = m.ibgeCode;
+  const now = new Date();
+  const year = now.getFullYear();
+  const base = { municipalityId: m.id, ibgeCode };
+  const dca = (y: number) => ({
+    label: `contas anuais de ${y}`,
+    run: () => collectSiconfiReport({ ...base, type: 'DCA' as const, year: y }).then((r) => r.entries),
+  });
+  const attempts = [
+    {
+      label: `relatório de ${year}`,
+      run: () => collectLatestRreo({ ...base, year, fromPeriod: Math.ceil((now.getMonth() + 1) / 2) }).then((r) => r?.entries ?? 0),
+    },
+    dca(year - 1),
+    // Contas anuais são entregues até abril: até lá, o último bimestre cobre o ano.
+    { label: `relatório de ${year - 1}`, run: () => collectLatestRreo({ ...base, year: year - 1, fromPeriod: 6 }).then((r) => r?.entries ?? 0) },
+    dca(year - 2),
+    dca(year - 3),
+    dca(year - 4),
+    {
+      label: `gestão fiscal de ${year - 1}`,
+      run: () => collectSiconfiReport({ ...base, type: 'RGF', year: year - 1, period: 3, power: 'E' }).then((r) => r.entries),
+    },
   ];
   const got: string[] = [];
   const errors: string[] = [];
   for (const attempt of attempts) {
     try {
-      const r = await collectSiconfiReport({
-        municipalityId: m.id, ibgeCode: m.ibgeCode,
-        type: attempt.type, year: attempt.year, period: attempt.period, power: attempt.power,
-      });
-      if (r.entries > 0) got.push(`${attempt.label} (${r.entries} itens)`);
+      if ((await attempt.run()) > 0) got.push(attempt.label);
     } catch (err) {
       errors.push(`${attempt.label}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (got.length > 0) {
-    return { status: 'done', detail: `Relatórios fiscais coletados: ${got.join(', ')}.`, result: { reports: got } };
+    return {
+      status: 'done',
+      detail: `Encontrado: ${got.join(', ')}.` + (errors.length ? ` Sem resposta da fonte: ${errors.join('; ')}.` : ''),
+      result: { reports: got, errors },
+    };
   }
-  if (errors.length === attempts.length) {
-    throw new Error(`SICONFI não respondeu: ${errors[0]}`);
-  }
+  if (errors.length > 0) throw new Error(`SICONFI não respondeu: ${errors[0]}`);
   return {
     status: 'unavailable',
-    detail: 'O SICONFI não publicou relatórios fiscais deste município nos períodos consultados — informação não disponibilizada pela fonte.',
+    detail: 'O município não tem relatórios publicados no SICONFI nos períodos consultados.',
+  };
+}
+
+async function officialsStep(m: MunicipalityLite): Promise<StepOutcome> {
+  if (m.state === 'DF') {
+    return { status: 'unavailable', detail: 'O Distrito Federal não elege prefeito nem vereadores.' };
+  }
+  const where = { municipalityId: m.id, electionYear: TSE_ELECTION_YEAR };
+  const fresh = await prisma.electedOfficial.findFirst({
+    where: { ...where, collectedAt: { gte: new Date(Date.now() - OFFICIALS_MAX_AGE_MS) } },
+    select: { id: true },
+  });
+  // O arquivo do TSE é por estado: um município atualiza todos os vizinhos.
+  if (!fresh) await syncElectedOfficials(m.state);
+  const count = await prisma.electedOfficial.count({ where });
+  return count > 0
+    ? { status: 'done', detail: `${count} eleitos em ${TSE_ELECTION_YEAR}, segundo o TSE.`, result: { officials: count } }
+    : { status: 'unavailable', detail: `O TSE não lista eleitos deste município em ${TSE_ELECTION_YEAR}.` };
+}
+
+async function assetsStep(m: MunicipalityLite): Promise<StepOutcome> {
+  const r = await syncAssetRecords(m.id);
+  if (r.records === 0) {
+    return { status: 'unavailable', detail: 'Nenhuma compra de veículo, máquina ou equipamento nas licitações e contratos coletados.' };
+  }
+  return {
+    status: 'done',
+    detail:
+      `${r.records} registros sobre veículos, máquinas e equipamentos, ${r.acquisitions} de compra.` +
+      (r.withoutItems > 0 ? ` ${r.withoutItems} compras sem detalhe dos itens na fonte.` : ''),
+    result: { ...r },
   };
 }
 
@@ -262,10 +329,12 @@ export const defaultMappingDeps: MappingDeps = {
   collection: collectionStep,
   transparencyPortal: transparencyPortalStep,
   siconfi: siconfiStep,
+  officials: officialsStep,
+  assets: assetsStep,
   ibgePopulation: ibgePopulationStep,
   healthChecks: healthChecksStep,
-  correlation: async () => {
-    const r = await recalculateCorrelations();
+  correlation: async (m) => {
+    const r = await recalculateCorrelations(m.id);
     return {
       status: 'done',
       detail: `${r.links} vínculo(s) entre registros (${r.created} novo(s)).`,
@@ -287,6 +356,8 @@ const STEP_RUNNERS: Record<MappingStepKey, (deps: MappingDeps, m: MunicipalityLi
   collection: (d, m) => d.collection(m),
   transparency_portal: (d, m) => d.transparencyPortal(m),
   siconfi: (d, m) => d.siconfi(m),
+  officials: (d, m) => d.officials(m),
+  assets: (d, m) => d.assets(m),
   ibge_population: (d, m) => d.ibgePopulation(m),
   health_checks: (d, m) => d.healthChecks(m),
   correlation: (d, m) => d.correlation(m),
@@ -557,6 +628,30 @@ export async function executeMappingRun(runId: string, deps: MappingDeps): Promi
   });
   void anyFailed;
   void anyUnavailable;
+}
+
+const REFRESH_AFTER_DAYS = 7;
+const REFRESH_BATCH = 10;
+
+/** Atualiza aos poucos os municípios já consultados, do mais antigo ao mais novo. */
+export async function refreshStaleMappings(now = new Date()): Promise<number> {
+  const latest = await prisma.mappingRun.groupBy({
+    by: ['municipalityId'],
+    _max: { createdAt: true },
+    orderBy: { _max: { createdAt: 'asc' } },
+    having: { createdAt: { _max: { lt: new Date(now.getTime() - REFRESH_AFTER_DAYS * 86_400_000) } } },
+    take: REFRESH_BATCH,
+  });
+  for (const { municipalityId } of latest) await startMapping(municipalityId, { bypassCooldown: true });
+  return latest.length;
+}
+
+export async function ensureRefreshSchedule(): Promise<void> {
+  const existing = await prisma.collectionSchedule.findFirst({ where: { kind: 'mapping_refresh' } });
+  if (existing) return;
+  await prisma.collectionSchedule.create({
+    data: { kind: 'mapping_refresh', intervalMinutes: 360, enabled: true, nextRunAt: new Date(Date.now() + 360 * 60_000) },
+  });
 }
 
 /** Boot: reenfileira execuções pendentes ou interrompidas por restart. */

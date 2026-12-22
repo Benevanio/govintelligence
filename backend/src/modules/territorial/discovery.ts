@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../database/prisma';
 import { env } from '../../config/env';
+import { portalHttp } from '../../lib/portal/portal-http-client';
 import { googleCseProvider, type DiscoveredResult } from '../intelligence/osint';
 import { tdb } from './db';
 import { recomputeCoverage } from './coverage';
@@ -155,6 +156,40 @@ export async function enqueueDiscovery(municipalityId: string): Promise<Record<s
 
 interface Candidate { kind: SourceKind; url: string; title?: string; method: string }
 
+export type PageProbe = (url: string) => Promise<{ finalUrl: string; html: string } | null>;
+
+const probePage: PageProbe = async (url) => {
+  try {
+    const res = await portalHttp.get({ portal: 'SITE_OFICIAL', url, timeoutMs: 12_000, maxRetries: 0 });
+    return { finalUrl: res.finalUrl, html: res.data };
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Endereço padrão dos municípios: `cidade.uf.gov.br` e `cidade.uf.leg.br`.
+ * O registro desses domínios é restrito ao poder público. Só vira candidato
+ * se a página responder no mesmo domínio e citar o município.
+ */
+export async function probeOfficialSites(city: string, uf: string, probe: PageProbe = probePage): Promise<Candidate[]> {
+  const slug = slugify(city);
+  const found: Candidate[] = [];
+  for (const [kind, suffix] of [['prefeitura_site', 'gov.br'], ['camara_site', 'leg.br']] as const) {
+    const domain = `${slug}.${uf.toLowerCase()}.${suffix}`;
+    for (const url of [`https://${domain}/`, `https://www.${domain}/`]) {
+      const page = await probe(url);
+      if (!page) continue;
+      const host = new URL(page.finalUrl).hostname;
+      if ((host === domain || host.endsWith(`.${domain}`)) && slugify(page.html).includes(slug)) {
+        found.push({ kind, url, title: city, method: 'official_domain' });
+        break;
+      }
+    }
+  }
+  return found;
+}
+
 async function collectCandidates(
   municipality: { id: string; city: string; state: string; transparencyPortalUrl: string | null; apiUrl: string | null },
   checkpoint: Record<string, unknown>
@@ -166,6 +201,7 @@ async function collectCandidates(
   if (municipality.apiUrl) {
     candidates.push({ kind: 'api', url: municipality.apiUrl, method: 'known_url' });
   }
+  candidates.push(...(await probeOfficialSites(municipality.city, municipality.state)));
   const documents = await prisma.discoveredDocument.findMany({
     where: { municipalityId: municipality.id },
     take: 100,
